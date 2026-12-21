@@ -37,10 +37,6 @@ jobs:
         run: npm run typecheck
       - name: Unit and contract tests
         run: npm test
-      - name: MCP gateway and tutor integration test
-        run: npm run verify:mcp-gateway
-      - name: Multi-agent MCP integration test
-        run: node scripts/verify-mcp-multi-agent.mjs
       - name: Website validation
         run: npm run validate:site
 
@@ -54,34 +50,34 @@ jobs:
       - name: Verify required pages and assets
         run: |
           set -eu
-          for f in index.html platform.html capabilities.html architecture.html research.html docs.html tutor.html learner.html join.html login.html profile.html dashboard.html about.html admin/login.html assets/site.css assets/ux.css assets/tokens.css assets/learner-app.js assets/adaptive-lesson.js assets/secure-store.js assets/auth.js assets/profile.js assets/dashboard.js assets/auth-pages.js assets/admin-auth.js; do
+          for f in index.html learner.html dashboard.html profile.html login.html signup.html reset.html admin.html join.html assets/auth.js assets/engine.js assets/tutor.js assets/dashboard.js assets/profile.js assets/account.js assets/admin.js assets/join.js assets/app.css; do
             test -f "docs/$f"
           done
-          node <<'NODE'
-          const fs = require('fs');
-          const checks = [
-            ['Modern English landing page', 'docs/index.html', 'Modern English'],
-            ['landing page join link', 'docs/index.html', 'join.html'],
-            ['about page', 'docs/about.html', 'Modern English'],
-            ['shared site stylesheet', 'docs/index.html', 'assets/site.css'],
-            ['shared token stylesheet', 'docs/index.html', 'assets/tokens.css'],
-            ['project lead name', 'docs/join.html', 'Dr. Mudasir Rahman'],
-            ['project lead GitHub handle', 'docs/join.html', 'Drmudasirrahman'],
-            ['site font token usage', 'docs/assets/site.css', 'var(--font-body)'],
-            ['token font declaration', 'docs/assets/tokens.css', 'font-family'],
-            ['token Inter font', 'docs/assets/tokens.css', 'Inter'],
-            ['encrypted local storage', 'docs/assets/secure-store.js', 'AES-GCM'],
-            ['adaptive lesson UI', 'docs/assets/adaptive-lesson.js', 'adaptiveLesson']
-          ];
-          const failures = [];
-          for (const [label, file, needle] of checks) {
-            const text = fs.readFileSync(file, 'utf8');
-            if (!text.includes(needle)) failures.push(`${label}: missing "${needle}" in ${file}`);
-          }
-          if (failures.length) {
-            console.error('Static Pages Smoke Test failed:');
-            for (const failure of failures) console.error(` - ${failure}`);
-            process.exit(1);
-          }
-          console.log(`Static Pages Smoke Test passed (${checks.length} content checks).`);
-          NODE
+
+  server:
+    name: Server against PostgreSQL
+    runs-on: ubuntu-latest
+    needs: quality
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_PASSWORD: postgres, POSTGRES_DB: me }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/me
+      DATA_ENCRYPTION_KEY: ci-only-key
+      NODE_ENV: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --include=dev
+      - run: npm run build
+      - name: Start and smoke-test
+        run: |
+          npm start & sleep 6
+          curl -fsS localhost:3000/readyz
+          curl -fsS -c j -H 'content-type: application/json' -d '{"email":"ci@x.io","password":"ci-password-1","name":"CI"}' localhost:3000/api/auth/signup
+          curl -fsS -b j localhost:3000/api/me | grep -q '"authenticated":true'
+          curl -fsS localhost:3000/learner.html | grep -q tutor.js

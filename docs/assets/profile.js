@@ -1,21 +1,28 @@
-const PROFILE_KEY='englishai-learner-profile-v2';
-const readProfile=async()=>window.EnglishAISecureStore?.get(PROFILE_KEY)||null;
-const writeProfile=profile=>window.EnglishAISecureStore?.set(PROFILE_KEY,profile);
-async function sessionWithRetry(){for(let attempt=0;attempt<3;attempt++){const session=await window.ModernEnglishAuth.getSession();if(session.authenticated)return session;if(attempt<2)await new Promise(r=>setTimeout(r,500));}return{authenticated:false}}
-document.addEventListener('DOMContentLoaded',async()=>{
- const form=document.getElementById('profileForm'); if(!form)return;
- const status=document.getElementById('status');
- const session=await sessionWithRetry();
- if(!session.authenticated){location.replace('./login.html?next=profile.html');return;}
- const profile=await readProfile();
- if(profile){for(const [k,v] of Object.entries(profile)){const el=form.elements.namedItem(k);if(el&&typeof v==='string')el.value=v;}}
- form.addEventListener('submit',async e=>{
-  e.preventDefault();
-  const d=Object.fromEntries(new FormData(form));
-  const next={...(await readProfile()||{}),name:String(d.name||'').trim(),language:String(d.language||'').trim(),level:d.level,skill:d.skill,goal:String(d.goal||'').trim(),updatedAt:new Date().toISOString()};
-  if(!next.name||!next.level||!next.skill||!next.goal){status.textContent='Please complete all required fields.';return;}
-  await writeProfile(next);
-  status.textContent='Profile saved securely on this device. Opening your adaptive diagnostic…';
-  location.assign('./learner.html?onboarding=diagnose');
- });
-});
+(() => {
+  const $ = id => document.getElementById(id);
+  document.addEventListener('DOMContentLoaded', async () => {
+    const s = await ME.requireLearner();
+    let data; try { data = await ME.learner.load(); } catch (e) { $('loading').textContent = e.message; return; }
+    $('loading').hidden = true; $('prof').hidden = false;
+    const f = $('pForm'), p = data.profile || { name: s.user?.name || '', firstLanguage: '', level: 'B1', skill: 'grammar', goal: '' };
+    for (const k of ['name', 'firstLanguage', 'level', 'skill', 'goal']) f[k].value = p[k] || '';
+    f.onsubmit = async e => {
+      e.preventDefault(); const m = $('pMsg');
+      const v = Object.fromEntries(new FormData(f)); for (const k in v) v[k] = v[k].trim();
+      try { await ME.learner.saveProfile(v); m.className = 'msg ok'; m.textContent = 'Saved.'; } catch (err) { m.className = 'msg err'; m.textContent = err.message; }
+      m.hidden = false;
+    };
+    if (s.mode === 'server') {
+      $('account').hidden = false; $('accEmail').textContent = `Signed in as ${s.user.email}`;
+      if (!s.user.hasPassword) $('delPwField').hidden = true;
+      $('delForm').onsubmit = async e => {
+        e.preventDefault();
+        try { await ME.api('/api/me', { method: 'DELETE', body: { password: $('delPw').value || undefined, confirm: $('delConfirm').value } }); ME.learner.clearDevice(); location.href = './index.html'; }
+        catch (err) { $('delMsg').textContent = err.message; $('delMsg').hidden = false; }
+      };
+    } else {
+      $('deviceBox').hidden = false;
+      $('wipe').onclick = () => { if (confirm('Erase all your progress on this device? This cannot be undone.')) { ME.learner.clearDevice(); location.href = './learner.html'; } };
+    }
+  });
+})();

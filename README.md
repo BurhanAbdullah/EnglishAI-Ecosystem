@@ -3,6 +3,39 @@
 
 > A local-first, retrieval-augmented, MCP-enabled software architecture for AI-assisted English language learning and teaching.
 
+## Run it
+
+Modern English is a working adaptive English tutor: accounts, six skills (grammar, vocabulary, reading, writing, speaking, listening), a neural-network model that picks each question at the right level, spaced review, a coach, a progress dashboard, community applications and an admin page.
+
+**Two ways it runs**
+
+| | Server (full product) | Static copy (GitHub Pages) |
+|---|---|---|
+| Sign up, log in, GitHub login | ✓ | — |
+| Progress saved | Encrypted in PostgreSQL, on every device | In this browser only |
+| Adaptive tutor, neural model, coach | ✓ (AI coach if a model is connected) | ✓ (built-in coach) |
+| Community applications, admin | ✓ | Prepared message to post on GitHub |
+
+**Deploy the server in one step (Render):** New → Blueprint → choose this repository. `render.yaml` creates the web service and database and generates `DATA_ENCRYPTION_KEY`. Then set `SITE_URL`, and optionally `LLM_BASE_URL`, `LLM_API_KEY` and `LLM_MODEL` for the AI coach (any OpenAI-compatible API, including Claude, OpenAI or a local Ollama). Any other host: `docker build -t modern-english . && docker run -p 3000:3000 --env-file .env modern-english`. See `.env.example`.
+
+**Run locally**
+
+```bash
+npm install
+export DATABASE_URL=postgres://postgres@localhost:5432/modern_english
+npm run dev               # http://localhost:3000, migrations run automatically
+npm run make-admin -- you@example.org
+```
+
+**How it works**
+
+- `learning/` — the learning engine, shared by browser and server: 144-question bank across 6 skills × 6 CEFR levels, per-skill level estimate (Elo-style), mastery tracking (`tutor/`), spaced review, a rule-based grammar checker and the built-in coach.
+- `learning/neural.ts` — a 16→24→12→1 neural network that predicts the chance a learner answers an item correctly from their level, recent performance and review history. The tutor aims for about 85% success when reteaching, 72% when practising and 55% when stretching. `npx tsx scripts/train-model.ts` retrains it; add `--from-db` to learn from real answers once you have them. The shipped weights were trained on 180,000 simulated answers (held-out accuracy 76%, log-loss 0.47 against 0.66 for a no-skill baseline).
+- `server/` — Node HTTP server (one worker per CPU core) with PostgreSQL: password accounts (scrypt), optional GitHub login and password-reset email, sessions, rate limits, CSRF protection and a strict Content Security Policy. Learners' goals, first language, progress and answers are encrypted with AES-256-GCM before they are stored; names and emails stay readable because login needs them.
+- Load test: `node scripts/loadtest.mjs http://localhost:3000 10000 90` simulates 10,000 simultaneous learners. On a 2-core machine running the app, database and test together, all 105,792 requests succeeded; the median response took 7 ms, and the slowest 5% took up to 6.4 s while all 10,000 opened the tutor within the same 5 seconds.
+
+The MCP servers, gateway and research architecture below remain as described.
+
 ## 1. Scope and objective
 
 EnglishAI-Ecosystem is a modular software and research framework for English as a second or additional language. The architecture treats language-model inference as one component of a larger learning system comprising knowledge resources, retrieval, executable learning capabilities, learner state, assessment, provenance, governance, and evaluation.
