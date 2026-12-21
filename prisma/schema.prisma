@@ -35,6 +35,7 @@ model User {
   id                String           @id @default(cuid())
   email             String           @unique
   passwordHash      String?
+  githubId          String?          @unique
   name              String?
   role              UserRole         @default(LEARNER)
   status            UserStatus       @default(ACTIVE)
@@ -42,9 +43,43 @@ model User {
   lastLoginAt       DateTime?
   emailVerifiedAt   DateTime?
   learnerProfile    LearnerProfile?
+  sessions          Session[]
+  passwordResets    PasswordReset[]
+  attempts          Attempt[]
   usageEvents       UsageEvent[]
   adminAuditLogs    AdminAuditLog[]  @relation("AdminAuditActor")
   reviewedApplications JoinApplication[] @relation("ApplicationReviewer")
+  @@index([createdAt])
+}
+
+model Session {
+  tokenHash String   @id
+  userId    String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model PasswordReset {
+  tokenHash String   @id
+  userId    String
+  expiresAt DateTime @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId])
+}
+
+model Attempt {
+  userId     String
+  id         String
+  itemId     String
+  answer     String
+  correct    Boolean
+  answeredAt DateTime @db.Timestamptz(3)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@id([userId, id])
+  @@index([answeredAt])
 }
 
 model LearnerProfile {
@@ -55,7 +90,12 @@ model LearnerProfile {
   usageQuota        Int      @default(100)
   usageThisPeriod   Int      @default(0)
   periodResetAt     DateTime @default(now())
+  firstLanguage     String?
+  state             String?
+  answered          Int      @default(0)
+  updatedAt         DateTime @default(now()) @db.Timestamptz(3)
   user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([updatedAt])
 }
 
 model UsagePolicy {
@@ -84,7 +124,11 @@ model JoinApplication {
   applicantEmail    String
   role              JoinRole
   motivation        String
-  cvDriveUrl        String
+  cvDriveUrl        String?
+  area              String?
+  affiliation       String?
+  country           String?
+  contribution      String?
   status            ApplicationStatus @default(PENDING)
   reviewedByAdminId String?
   reviewedAt        DateTime?

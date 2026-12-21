@@ -51,7 +51,7 @@
 <section class="section" id="join">
 <div class="card form-panel">
 <div class="eyebrow">Join Modern English</div><h2>Tell us what you want to build.</h2>
-<p class="muted">Complete the short form below. Your introduction is prepared locally in your browser; it is not submitted automatically.</p>
+<p class="muted">Complete the short form below. The project leads review every application.</p>
 <p class="required-note">Fields marked * are required.</p>
 <form id="joinForm" novalidate>
 <div class="fields">
@@ -62,12 +62,13 @@
 <div class="field full"><label for="area">Primary contribution area *</label><select id="area" required name="area"><option value="">Choose one</option><option>AI, ML and NLP</option><option>Software engineering</option><option>English language teaching</option><option>Learning science and assessment</option><option>RAG and knowledge systems</option><option>MCP and agent systems</option><option>Adaptive tutoring</option><option>Research and open science</option><option>Documentation and community</option><option>Other</option></select></div>
 <div class="field full"><label for="profile">GitHub, profile or portfolio</label><input id="profile" type="url" name="profile" placeholder="https://"><span class="field-help">Optional, but useful if you want collaborators to see your work.</span></div>
 <div class="field full"><label for="interest">What interests you? *</label><textarea id="interest" required name="interest" placeholder="Which part of Modern English interests you, and why?"></textarea></div>
+<div class="hp" aria-hidden="true"><label for="website">Leave this empty</label><input id="website" name="website" tabindex="-1" autocomplete="off"></div>
 <div class="field full"><label for="contribution">How can you contribute? *</label><textarea id="contribution" required name="contribution" placeholder="Describe a skill, idea, experiment, feature, dataset, lesson or other contribution."></textarea></div>
 </div>
-<div class="actions"><button class="btn primary" type="submit">Prepare introduction →</button><a class="btn" href="https://github.com/BurhanAbdullah/EnglishAI-Ecosystem">Open repository</a></div>
-<div class="privacy-note"><span aria-hidden="true">🔒</span><span><strong>Local-first form.</strong> The form does not send your details to a server. It creates a message in your browser that you can review before sharing.</span></div>
+<div class="actions"><button class="btn primary" type="submit">Send application →</button><a class="btn" href="https://github.com/BurhanAbdullah/EnglishAI-Ecosystem">Open repository</a></div>
+<p id="joinMsg" class="msg err" hidden></p><div class="privacy-note"><span aria-hidden="true">🔒</span><span id="privacyText"><strong>Your details</strong> go only to the project leads, to review your application.</span></div>
 </form>
-<div id="done" class="card card--dark" hidden aria-live="polite"><div class="eyebrow">Ready to share</div><h3>Your introduction is prepared.</h3><p id="doneText"></p><div class="done-actions"><button id="copyAgain" class="btn btn--white" type="button">Copy again</button><a class="btn btn--white" href="https://github.com/BurhanAbdullah/EnglishAI-Ecosystem">Open GitHub →</a></div></div>
+<div id="done" class="card card--dark" hidden aria-live="polite"><div class="eyebrow" id="doneEyebrow">Received</div><h3 id="doneTitle">Thank you, your application is in.</h3><p id="doneText"></p><div class="done-actions"><button id="copyAgain" class="btn btn--white" type="button">Copy again</button><a class="btn btn--white" href="https://github.com/BurhanAbdullah/EnglishAI-Ecosystem">Open GitHub →</a></div></div>
 </div>
 </section>
 
@@ -81,16 +82,7 @@
 </section>
 </main>
 <footer><div><a class="brand light" href="./index.html"><span class="mark">M</span><span>Modern <i>English</i></span></a><p>Adaptive English learning and open research.</p></div><div class="footlinks"><a href="./platform.html">Platform</a><a href="./learner.html">Tutor</a><a href="./dashboard.html">Dashboard</a><a href="./capabilities.html">Capabilities</a><a href="./architecture.html">Architecture</a><a href="./research.html">Research</a><a href="./docs.html">Docs</a><a href="./join.html">Community</a></div><div class="copyright">© 2026 Modern English · Open research project</div></footer>
-<script src="./assets/auth.js" defer></script>
-<script>
-(function(){
- const form=document.getElementById('joinForm'),done=document.getElementById('done'),doneText=document.getElementById('doneText'),copyAgain=document.getElementById('copyAgain');
- let prepared='';
- function build(d){return ['Hello Dr. Mudasir Rahman,','','I would like to contribute to Modern English.','Name: '+d.name,'Email: '+d.email,'Role or affiliation: '+(d.role||'Not specified'),'Country or region: '+(d.country||'Not specified'),'Contribution area: '+d.area,'Profile: '+(d.profile||'Not provided'),'','What interests me: '+d.interest,'','How I can contribute: '+d.contribution].join('\n')}
- async function copy(){try{await navigator.clipboard.writeText(prepared);doneText.textContent='Your introduction was copied to your clipboard. Review it and send it through GitHub or another channel.'}catch(_){doneText.textContent=prepared}}
- form.addEventListener('submit',async e=>{e.preventDefault();if(!form.checkValidity()){form.reportValidity();return}const d=Object.fromEntries(new FormData(form));prepared=build(d);done.hidden=false;await copy();done.scrollIntoView({behavior:'smooth',block:'center'})});
- copyAgain.addEventListener('click',copy);
-})();
-</script>
+<script src="./assets/auth.js"></script>
+<script src="./assets/join.js"></script>
 </body>
 </html>
