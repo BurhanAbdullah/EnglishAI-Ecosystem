@@ -11,7 +11,7 @@
 <div class="field full"><label for="goal">Goal</label><textarea id="goal" name="goal" maxlength="500"></textarea></div></div>
 <p id="pMsg" class="msg" hidden></p><div class="btn-row"><button class="btn primary" type="submit">Save</button><a class="btn" href="./learner.html">Back to tutor</a></div></form>
 <div class="box" id="account" style="margin-top:20px" hidden><div class="eyebrow">ACCOUNT</div><p id="accEmail"></p>
-<div class="btn-row"><a class="btn" href="./api/me/export">Download my data</a></div>
+<div class="btn-row"><a class="btn" href="api/me/export">Download my data</a></div>
 <details style="margin-top:20px"><summary style="cursor:pointer;font-weight:700">Delete my account</summary><p class="muted-sm">This permanently deletes your account and all your progress. It cannot be undone.</p>
 <form id="delForm"><div class="field" id="delPwField"><label for="delPw">Password</label><input id="delPw" type="password" autocomplete="current-password"></div><div class="field" style="margin-top:10px"><label for="delConfirm">Type DELETE to confirm</label><input id="delConfirm" required pattern="DELETE"></div><p id="delMsg" class="msg err" hidden></p><div class="btn-row"><button class="btn" style="border-color:#d64545;color:#b02a2a" type="submit">Delete account permanently</button></div></form></details></div>
 <div class="box" id="deviceBox" style="margin-top:20px" hidden><div class="eyebrow">THIS DEVICE</div><p>Your progress is stored in this browser only.</p><button class="btn" type="button" id="wipe">Erase my progress on this device</button></div>
