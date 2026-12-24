@@ -1,4 +1,5 @@
 import type { Item, Level, Skill } from './types.js';
+import { EXTRA } from './bank-extra.js';
 
 /*
  * Practice bank. Rules for editing:
@@ -251,7 +252,7 @@ function expand(): Item[] {
   const out: Item[] = [];
   for (const [skill, byLevel] of Object.entries(source) as Array<[Skill, Record<Level, Raw[]>]>) {
     for (const [level, list] of Object.entries(byLevel) as Array<[Level, Raw[]]>) {
-      list.forEach((raw, index) => {
+      [...list, ...(EXTRA[skill][level] as Raw[])].forEach((raw, index) => {
         const base = {
           id: `${skill[0]}${skill === 'writing' ? 'r' : ''}-${level.toLowerCase()}-${index + 1}`,
           skill, level, prompt: raw.q, explain: raw.e,

@@ -7,6 +7,11 @@ services:
     buildCommand: npm ci --include=dev && npm run build
     startCommand: npm start
     healthCheckPath: /readyz
+    # Adds instances under load. Keep maxInstances × PG_POOL_TOTAL below the database's connection limit.
+    scaling:
+      minInstances: 2
+      maxInstances: 6
+      targetCPUPercent: 65
     envVars:
       - key: NODE_ENV
         value: production
@@ -16,6 +21,8 @@ services:
         generateValue: true
       - key: TRUST_PROXY
         value: "1"
+      - key: PG_POOL_TOTAL
+        value: "30"
       - key: SITE_URL
         sync: false
       - key: ADMIN_BOOTSTRAP_EMAIL
@@ -28,4 +35,4 @@ services:
         sync: false
 databases:
   - name: modern-english-db
-    plan: basic-1gb
+    plan: pro-4gb

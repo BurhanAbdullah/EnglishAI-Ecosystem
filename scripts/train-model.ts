@@ -109,6 +109,19 @@ function evaluate(net: Net, data: Row[]) {
   return { logLoss: +(loss / data.length).toFixed(4), accuracy: +(right / data.length).toFixed(4), baselineLogLoss: +baseLoss.toFixed(4) };
 }
 
+if (process.argv.includes('--cv')) {
+  // k-fold cross-validation: train on k-1 folds, score the held-out fold, repeat.
+  const all = simulate(1200), k = 5, size = Math.floor(all.length / k), folds = [];
+  for (let f = 0; f < k; f++) {
+    const test = all.slice(f * size, (f + 1) * size), train_ = [...all.slice(0, f * size), ...all.slice((f + 1) * size)];
+    folds.push(evaluate(train(train_, 3), test));
+    console.log(`fold ${f + 1}:`, folds.at(-1));
+  }
+  const mean = (key: 'logLoss' | 'accuracy') => +(folds.reduce((a, r) => a + r[key], 0) / k).toFixed(4);
+  const sd = (key: 'logLoss' | 'accuracy') => { const m = mean(key); return +Math.sqrt(folds.reduce((a, r) => a + (r[key] - m) ** 2, 0) / k).toFixed(4); };
+  console.log('5-fold mean:', { accuracy: mean('accuracy'), accuracySd: sd('accuracy'), logLoss: mean('logLoss'), logLossSd: sd('logLoss'), baselineLogLoss: folds[0]!.baselineLogLoss });
+  process.exit(0);
+}
 const data = [...simulate(2500), ...(process.argv.includes('--from-db') ? await fromDb() : [])];
 const split = Math.floor(data.length * 0.9);
 for (let i = data.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [data[i], data[j]] = [data[j]!, data[i]!]; }

@@ -2,16 +2,18 @@
   const $ = id => document.getElementById(id);
   document.addEventListener('DOMContentLoaded', async () => {
     const s = await ME.requireLearner();
-    let data; try { data = await ME.learner.load(); } catch (e) { $('loading').textContent = e.message; return; }
+    let B, d; try { B = await ME.learner.backend(); d = await B.load(); } catch (e) { $('loading').textContent = e.message; return; }
     $('loading').hidden = true; $('prof').hidden = false;
-    const f = $('pForm'), p = data.profile || { name: s.user?.name || '', firstLanguage: '', level: 'B1', skill: 'grammar', goal: '' };
-    for (const k of ['name', 'firstLanguage', 'level', 'skill', 'goal']) f[k].value = p[k] || '';
+    const f = $('pForm'), p = d.profile || { name: s.user?.name || '', firstLanguage: '', level: 'B1', skill: 'grammar', goal: '', focus: 'everyday', dailyGoal: 20, placed: false };
+    for (const k of ['name', 'firstLanguage', 'level', 'skill', 'goal', 'focus', 'dailyGoal']) f[k].value = p[k] ?? '';
     f.onsubmit = async e => {
       e.preventDefault(); const m = $('pMsg');
-      const v = Object.fromEntries(new FormData(f)); for (const k in v) v[k] = v[k].trim();
-      try { await ME.learner.saveProfile(v); m.className = 'msg ok'; m.textContent = 'Saved.'; } catch (err) { m.className = 'msg err'; m.textContent = err.message; }
+      const v = Object.fromEntries(new FormData(f));
+      const next = { name: v.name.trim(), firstLanguage: v.firstLanguage.trim(), level: v.level, skill: v.skill, goal: v.goal.trim(), focus: v.focus, dailyGoal: Number(v.dailyGoal), placed: p.placed ?? true };
+      try { await B.saveProfile(next); m.className = 'msg ok'; m.textContent = 'Saved.'; } catch (err) { m.className = 'msg err'; m.textContent = err.message; }
       m.hidden = false;
     };
+    $('retake').onclick = async () => { await B.saveProfile({ ...p, placed: false }); location.href = './learner.html'; };
     if (s.mode === 'server') {
       $('account').hidden = false; $('accEmail').textContent = `Signed in as ${s.user.email}`;
       if (!s.user.hasPassword) $('delPwField').hidden = true;

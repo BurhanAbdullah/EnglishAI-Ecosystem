@@ -40,6 +40,8 @@ export interface LearnerState {
   days: string[];
   answered: number;
   correct: number;
+  /** Answers given today: [UTC date, count]. */
+  daily?: [string, number];
 }
 
 export interface AttemptInput {
@@ -49,10 +51,36 @@ export interface AttemptInput {
   at: number;
 }
 
+export const FOCUSES = ['everyday', 'work', 'travel', 'exams', 'study'] as const;
+export type Focus = (typeof FOCUSES)[number];
+
 export interface Profile {
   name: string;
   firstLanguage: string;
   level: Level;
   skill: Skill;
   goal: string;
+  /** What the learner wants English for; shapes recommendations and the coach. */
+  focus: Focus;
+  /** Questions per day. */
+  dailyGoal: number;
+  /** Finished (or skipped) the placement test. */
+  placed: boolean;
+}
+
+/** What the browser may see of an item: no answers. */
+export interface PublicItem {
+  id: string; skill: Skill; level: Level; type: Item['type']; prompt: string;
+  passage?: string; audio?: string; say?: string; options?: string[];
+}
+
+export interface Feedback {
+  correct: boolean; answer: string; explain: string; audio?: string;
+  topic?: { title: string; rule: string; form: string; examples: string[]; watchOut: string };
+}
+
+export interface Summary {
+  answered: number; correct: number; streak: number; due: number; today: number; dailyGoal: number; placed: boolean;
+  skills: Partial<Record<Skill, { level: Level; mastery: number; attempts: number }>>;
+  next: { skill: Skill; action: string };
 }

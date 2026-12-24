@@ -42,51 +42,59 @@
     return s;
   }
 
-  // ---- Learner storage ----
+  // ---- Learner backend ----
+  // Server mode: questions come one at a time from the API and are graded there.
+  // Device mode (static hosting): the offline engine runs in the browser and stores progress locally.
   const LOCAL = 'modern-english-learner-v1';
-  const QUEUE = 'modern-english-queue-v1';
-  const readLocal = key => { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch { return null; } };
-  const writeLocal = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* private mode or full */ } };
-
-  const learner = {
-    async load() {
+  const readLocal = () => { try { return JSON.parse(localStorage.getItem(LOCAL) || 'null') || {}; } catch { return {}; } };
+  const writeLocal = v => { try { localStorage.setItem(LOCAL, JSON.stringify(v)); } catch { /* private mode or full */ } };
+  const loadScript = src => new Promise((ok, fail) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => fail(new Error('Could not load the tutor. Check your connection.')); document.head.appendChild(s); });
+  const DEFAULTS = { focus: 'everyday', dailyGoal: 20, placed: true };
+  let backendPromise;
+  function backend() {
+    if (backendPromise) return backendPromise;
+    backendPromise = (async () => {
       const s = await session();
-      const local = readLocal(LOCAL) || { profile: null, state: null };
-      if (s.mode !== 'server') return local;
-      const remote = await api('/api/learner');
-      writeLocal(LOCAL, { ...remote, owner: s.user.id });
-      await learner.flush();
-      return remote;
-    },
-    async saveProfile(profile) {
-      const s = await session();
-      if (s.mode === 'server') await api('/api/learner', { method: 'PUT', body: profile });
-      writeLocal(LOCAL, { ...(readLocal(LOCAL) || {}), profile });
-    },
-    /** Store the browser's new state now; send the attempt to the server in the background. */
-    async record(attempt, state) {
-      const s = await session();
-      const local = readLocal(LOCAL) || {};
-      writeLocal(LOCAL, { ...local, state });
-      if (s.mode !== 'server') return null;
-      const queue = readLocal(QUEUE) || [];
-      queue.push(attempt);
-      writeLocal(QUEUE, queue.slice(-200));
-      return learner.flush(state.answered);
-    },
-    async flush(expect) {
-      const queue = readLocal(QUEUE) || [];
-      if (!queue.length) return null;
-      try {
-        const r = await api('/api/attempts', { method: 'POST', body: { attempts: queue, ...(expect ? { expect } : {}) } });
-        writeLocal(QUEUE, (readLocal(QUEUE) || []).filter(a => !queue.some(q => q.id === a.id)));
-        if (r.state) writeLocal(LOCAL, { ...(readLocal(LOCAL) || {}), state: r.state });
-        return r.state ?? null;
-      } catch { return null; } // kept in the queue; retried on the next answer or visit
-    },
-    pending: () => (readLocal(QUEUE) || []).length,
-    clearDevice() { localStorage.removeItem(LOCAL); localStorage.removeItem(QUEUE); },
-  };
+      if (s.mode === 'server') return {
+        mode: 'server',
+        load: () => api('/api/learner'),
+        saveProfile: p => api('/api/learner', { method: 'PUT', body: p }),
+        next: o => api('/api/practice/next', { method: 'POST', body: o }),
+        answer: (q, answer) => api('/api/practice/answer', { method: 'POST', body: { ticket: q.ticket, answer: String(answer) } }),
+        coach: body => api('/api/coach', { method: 'POST', body }),
+      };
+      await loadScript(`${BASE}assets/engine.js?v=${VERSION}`);
+      const E = window.MEEngine;
+      let { profile = null, state = null } = readLocal();
+      if (profile) profile = { ...DEFAULTS, ...profile };
+      state = state || E.emptyState();
+      const save = () => writeLocal({ profile, state });
+      const summary = () => profile ? E.summarize(state, profile, Date.now()) : null;
+      return {
+        mode: 'device',
+        load: async () => ({ profile, summary: summary() }),
+        saveProfile: async p => { profile = p; save(); return { profile }; },
+        next: async o => {
+          const skill = o.placement !== undefined ? E.placementSkill(o.placement, o.speech, o.audio) : o.skill || profile.skill;
+          if (!skill) return { item: null };
+          const it = E.pickItem(state, { skill, level: profile.level, now: Date.now(), exclude: new Set(o.exclude), allowSpeak: o.speech, allowAudio: o.audio, ...(o.placement !== undefined ? { target: 0.5 } : {}) });
+          if (!it) return { item: null };
+          const order = it.type === 'choice' ? E.shuffled(it.options.length) : [];
+          return { item: E.publicItem(it, order), predicted: it.predicted, local: { it, order } };
+        },
+        answer: async (q, answer) => {
+          const { it, order } = q.local;
+          const raw = it.type === 'choice' ? String(order[Number(answer)] ?? -1) : String(answer);
+          const r = E.applyAttempt(state, { id: String(Date.now()), itemId: it.id, answer: raw, at: Date.now() }, profile.level);
+          state = r.state; save();
+          return { ...E.feedback(it, r.correct), summary: summary() };
+        },
+        coach: async body => ({ builtIn: E.coach(body.turns[body.turns.length - 1].content) }),
+      };
+    })();
+    return backendPromise;
+  }
+  const learner = { backend, clearDevice() { localStorage.removeItem(LOCAL); localStorage.removeItem('modern-english-queue-v1'); } };
 
   // ---- Navigation ----
   const NAV = [['Home', 'index.html'], ['Tutor', 'learner.html'], ['Dashboard', 'dashboard.html'], ['Platform', 'platform.html'], ['Capabilities', 'capabilities.html'], ['Research', 'research.html'], ['Docs', 'docs.html'], ['Community', 'join.html']];
@@ -131,4 +139,5 @@
   window.ME = { BASE, api, ApiError, session, requireLearner, learner, esc };
   window.ModernEnglishAuth = { getSession: () => session() }; // used by older pages
   document.addEventListener('DOMContentLoaded', async () => navigation(await session()));
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register(`${BASE}sw.js`).catch(() => {});
 })();

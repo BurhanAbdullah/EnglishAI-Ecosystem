@@ -9,7 +9,8 @@ export const SESSION_COOKIE = 'modern_english_session';
 export interface SessionUser { id: string; email: string; name: string | null; role: 'LEARNER' | 'ADMIN'; hasPassword: boolean }
 
 // ---- Passwords. Hashing is slow on purpose, so it is queued and never starves other requests. ----
-const gate = new Gate(2, 150);
+// One hash at a time per worker keeps logins from taking over the machine; the rest wait in line.
+const gate = new Gate(1, 400);
 const COST = { N: 2 ** 15, r: 8, p: 3 };
 const derive = (password: string, salt: Buffer, options: ScryptOptions) => new Promise<Buffer>((resolve, reject) =>
   scrypt(password.normalize('NFKC'), salt, 32, { ...options, maxmem: 128 * 1024 * 1024 }, (error, key) => error ? reject(error) : resolve(key)));
