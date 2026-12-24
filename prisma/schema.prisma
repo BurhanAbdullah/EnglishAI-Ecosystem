@@ -93,6 +93,7 @@ model LearnerProfile {
   firstLanguage     String?
   state             String?
   answered          Int      @default(0)
+  prefs             String?
   updatedAt         DateTime @default(now()) @db.Timestamptz(3)
   user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   @@index([updatedAt])

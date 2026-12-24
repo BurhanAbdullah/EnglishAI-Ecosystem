@@ -6,9 +6,9 @@ let n = 0;
 const attempt = (itemId: string, answer: string, at = T0) => ({ id: `a${n++}`, itemId, answer, at });
 
 describe('question bank', () => {
-  it('has four items for every skill and level, with unique ids', () => {
+  it('has seven items for every skill and level, with unique ids', () => {
     expect(ITEMS.size).toBe(BANK.length);
-    for (const s of SKILLS) for (const l of LEVELS) expect(BANK.filter(i => i.skill === s && i.level === l).length, `${s} ${l}`).toBeGreaterThanOrEqual(4);
+    for (const s of SKILLS) for (const l of LEVELS) expect(BANK.filter(i => i.skill === s && i.level === l).length, `${s} ${l}`).toBeGreaterThanOrEqual(7);
   });
   it('is well formed', () => {
     for (const item of BANK) {
@@ -81,7 +81,7 @@ describe('adaptation', () => {
   });
   it('never repeats an item inside one set and skips speaking items unless supported', () => {
     const exclude = new Set<string>();
-    for (let i = 0; i < 18; i++) {
+    for (let i = 0; i < 30; i++) {
       const item = pickItem(emptyState(), { skill: 'speaking', level: 'B1', now: T0, exclude })!;
       expect(item.type).not.toBe('speak'); expect(exclude.has(item.id)).toBe(false); exclude.add(item.id);
     }
@@ -136,5 +136,33 @@ describe('neural model', () => {
     const s = emptyState();
     expect(predict(s, easy, 'B1', T0)).toBeGreaterThan(predict(s, hard, 'B1', T0) + 0.2);
     expect(predict(s, hard, 'C2', T0)).toBeGreaterThan(predict(s, hard, 'A1', T0) + 0.2);
+  });
+});
+
+describe('personalisation and placement', () => {
+  it('never sends answers to the browser', async () => {
+    const { publicItem, BANK } = await import('../learning/index.js');
+    for (const item of BANK) {
+      const pub = JSON.stringify(publicItem(item, item.type === 'choice' ? [2, 0, 1, 3].slice(0, item.options.length) : []));
+      expect(pub).not.toContain('"accept"'); expect(pub).not.toContain('"explain"'); expect(pub).not.toContain('"topic"');
+      if (item.type === 'choice') expect(publicItem(item, [1, 2, 0]).options![0]).not.toBe(item.options[0]);
+    }
+  });
+  it('recommends skills that match the learner’s focus', async () => {
+    const { recommend } = await import('../learning/index.js');
+    expect(recommend(emptyState(), { skill: 'grammar', focus: 'travel' })).toBe('speaking');
+    expect(recommend(emptyState(), { skill: 'grammar', focus: 'travel' }, false)).toBe('listening');
+    expect(['reading', 'writing']).toContain(recommend(emptyState(), { skill: 'grammar', focus: 'exams' }));
+  });
+  it('runs a 12-question placement across skills and counts today’s answers', async () => {
+    const { placementSkill, summarize } = await import('../learning/index.js');
+    const skills = Array.from({ length: 13 }, (_, i) => placementSkill(i, true, true));
+    expect(skills.slice(0, 12).every(Boolean)).toBe(true); expect(skills[12]).toBeNull();
+    expect(new Set(skills.filter(Boolean)).size).toBe(6);
+    expect(placementSkill(10, false, false)).toBeNull();
+    let s = emptyState();
+    for (let i = 0; i < 3; i++) s = applyAttempt(s, attempt('g-b1-1', '0', T0 + i * 1000))!.state;
+    const sum = summarize(s, { name: 'A', firstLanguage: '', level: 'B1', skill: 'grammar', goal: '', focus: 'work', dailyGoal: 20, placed: true }, T0 + 5000);
+    expect(sum.today).toBe(3); expect(sum.skills.grammar?.level).toBeDefined();
   });
 });

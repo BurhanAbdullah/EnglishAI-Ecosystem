@@ -3,7 +3,8 @@ import { chooseTutorDecision } from '../tutor/adaptation-policy.js';
 import type { TutorDecision } from '../tutor/types.js';
 import { BANK, ITEMS } from './bank.js';
 import { predict } from './neural.js';
-import { LEVELS, SKILLS, type AttemptInput, type Item, type LearnerSkill, type LearnerState, type Level, type ReviewRecord, type Skill } from './types.js';
+import { TOPICS } from './topics.js';
+import { LEVELS, SKILLS, type AttemptInput, type Feedback, type Focus, type Item, type LearnerSkill, type LearnerState, type Level, type Profile, type PublicItem, type ReviewRecord, type Skill, type Summary } from './types.js';
 
 const DAY = 1440;
 /** Minutes until the next review, by box. A wrong answer returns to box 0. */
@@ -70,18 +71,19 @@ export function applyAttempt(state: LearnerState, attempt: AttemptInput, startLe
 
   const day = new Date(attempt.at).toISOString().slice(0, 10);
   const days = state.days.includes(day) ? state.days : [...state.days, day].sort().slice(-MAX_DAYS);
+  const daily: [string, number] = state.daily?.[0] === day ? [day, state.daily[1] + 1] : [day, 1];
   return {
     correct,
     state: {
       v: 1, skills: { ...state.skills, [item.skill]: skill }, items: { ...state.items, [item.id]: record },
-      days, answered: state.answered + 1, correct: state.correct + (correct ? 1 : 0),
+      days, daily, answered: state.answered + 1, correct: state.correct + (correct ? 1 : 0),
     },
   };
 }
 
 const round = (n: number) => Math.round(n * 1000) / 1000;
 
-export interface PickOptions { skill: Skill; level: Level; now: number; exclude?: ReadonlySet<string>; allowSpeak?: boolean; allowAudio?: boolean; random?: () => number }
+export interface PickOptions { skill: Skill; level: Level; now: number; /** Overrides the success chance aimed for (0.5 in the placement test). */ target?: number; exclude?: ReadonlySet<string>; allowSpeak?: boolean; allowAudio?: boolean; random?: () => number }
 
 /** Success chance the tutor aims for, by teaching move: easier to rebuild, harder to stretch. */
 export const TARGET: Record<string, number> = { teach: 0.85, practice: 0.72, review: 0.75, 'increase-difficulty': 0.55, assess: 0.5, diagnose: 0.5 };
@@ -93,7 +95,7 @@ export const TARGET: Record<string, number> = { teach: 0.85, practice: 0.72, rev
 export function pickItem(state: LearnerState, o: PickOptions): (Item & { predicted: number }) | null {
   const random = o.random ?? Math.random;
   const minute = Math.floor(o.now / 60000);
-  const target = TARGET[decide(state, o.skill).action] ?? 0.7;
+  const target = o.target ?? TARGET[decide(state, o.skill).action] ?? 0.7;
   let best: Item | null = null, bestP = 0, bestScore = Infinity;
   for (const item of BANK) {
     if (item.skill !== o.skill || o.exclude?.has(item.id)) continue;
@@ -135,3 +137,72 @@ export function weakestSkill(state: LearnerState, fallback: Skill): Skill {
   const seen = SKILLS.filter(s => (state.skills[s]?.attempts ?? 0) >= 3);
   return seen.length ? seen.reduce((a, b) => (state.skills[b]!.mastery < state.skills[a]!.mastery ? b : a)) : fallback;
 }
+
+/** How much each focus favours each skill when recommending what to practise next. */
+export const FOCUS_WEIGHTS: Record<Focus, Partial<Record<Skill, number>>> = {
+  everyday: { speaking: 1.3, listening: 1.3, vocabulary: 1.15 },
+  work: { writing: 1.35, speaking: 1.25, vocabulary: 1.15 },
+  travel: { speaking: 1.45, listening: 1.35, vocabulary: 1.1 },
+  exams: { reading: 1.3, writing: 1.3, listening: 1.25, grammar: 1.15 },
+  study: { reading: 1.35, writing: 1.25, vocabulary: 1.2 },
+};
+
+/** Next skill to practise: the weakest, weighted towards the learner's focus. */
+export function recommend(state: LearnerState, profile: Pick<Profile, 'skill' | 'focus'>, allowSpeak = true): Skill {
+  const weights = FOCUS_WEIGHTS[profile.focus] ?? {};
+  let best: Skill = profile.skill, bestScore = -Infinity;
+  for (const skill of SKILLS) {
+    if (skill === 'speaking' && !allowSpeak) continue;
+    const s = state.skills[skill];
+    const need = s ? 1 - s.mastery : 0.55;                 // unseen skills are worth trying
+    const score = need * (weights[skill] ?? 1) + (skill === profile.skill ? 0.05 : 0);
+    if (score > bestScore) { bestScore = score; best = skill; }
+  }
+  return best;
+}
+
+/** Placement test: two questions per skill, aimed at a 50% chance so each answer says the most. */
+export const PLACEMENT_SKILLS: readonly Skill[] = ['grammar', 'vocabulary', 'reading', 'listening', 'writing', 'speaking'];
+export const placementSkill = (index: number, allowSpeak: boolean, allowAudio: boolean): Skill | null => {
+  const list = PLACEMENT_SKILLS.filter(s => (s !== 'speaking' || allowSpeak) && (s !== 'listening' || allowAudio));
+  return index < list.length * 2 ? list[index % list.length]! : null;
+};
+
+export function summarize(state: LearnerState, profile: Profile, now: number): Summary {
+  const today = new Date(now).toISOString().slice(0, 10);
+  const skills: Summary['skills'] = {};
+  for (const skill of SKILLS) {
+    const s = state.skills[skill];
+    if (s) skills[skill] = { level: levelName(s.ability), mastery: s.mastery, attempts: s.attempts };
+  }
+  const next = recommend(state, profile);
+  return {
+    answered: state.answered, correct: state.correct, streak: streak(state, now), due: dueCount(state, now),
+    today: state.daily?.[0] === today ? state.daily[1] : 0, dailyGoal: profile.dailyGoal, placed: profile.placed,
+    skills, next: { skill: next, action: decide(state, next).action },
+  };
+}
+
+/** Strip answers before an item leaves the server. `order` is the display order of choice options. */
+export function publicItem(item: Item, order: number[]): PublicItem {
+  return {
+    id: item.id, skill: item.skill, level: item.level, type: item.type, prompt: item.prompt,
+    ...(item.passage ? { passage: item.passage } : {}), ...(item.audio ? { audio: item.audio } : {}),
+    ...(item.type === 'speak' ? { say: item.say } : {}),
+    ...(item.type === 'choice' ? { options: order.map(i => item.options[i]!) } : {}),
+  };
+}
+
+export function feedback(item: Item, correct: boolean): Feedback {
+  const t = item.topic ? TOPICS[item.topic] : undefined;
+  return {
+    correct, answer: correctAnswer(item), explain: item.explain, ...(item.audio ? { audio: item.audio } : {}),
+    ...(t ? { topic: { title: t.title, rule: t.rule, form: t.form, examples: t.examples, watchOut: t.watchOut } } : {}),
+  };
+}
+
+export const shuffled = (n: number, random: () => number = Math.random): number[] => {
+  const a = [...Array(n).keys()];
+  for (let i = n - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [a[i], a[j]] = [a[j]!, a[i]!]; }
+  return a;
+};

@@ -22,11 +22,12 @@
     "start:mcp-gateway": "tsx mcp-gateway/src/index.ts",
     "verify:mcp-gateway": "tsx scripts/verify-mcp-gateway.mjs",
     "build:engine": "esbuild learning/index.ts --bundle --format=iife --global-name=MEEngine --minify --target=es2020 --outfile=docs/assets/engine.js",
-    "build": "npm run build:engine && tsc -p tsconfig.server.json",
+    "build": "npm run build:engine && tsc -p tsconfig.server.json && node scripts/build-site.mjs",
     "start": "node dist/server/index.js",
     "dev": "tsx server/index.ts",
     "make-admin": "tsx server/make-admin.ts",
-    "loadtest": "node scripts/loadtest.mjs"
+    "loadtest": "node scripts/loadtest.mjs",
+    "train-model": "tsx scripts/train-model.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/client": "latest",

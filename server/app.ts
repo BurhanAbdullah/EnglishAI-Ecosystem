@@ -1,14 +1,15 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import * as z from 'zod/v4';
-import { LEVELS, SKILLS } from '../learning/index.js';
+import { coach, feedback, FOCUSES, grade, ITEMS, LEVELS, pickItem, placementSkill, publicItem, shuffled, SKILLS, summarize, type Skill } from '../learning/index.js';
 import * as auth from './auth.js';
 import { config, features } from './config.js';
-import { open } from './crypto.js';
+import { open, openJson, seal } from './crypto.js';
 import { db, transaction } from './db.js';
 import { assertSameOrigin, clientIp, cookie, HttpError, isHttps, readJson, redirect, sendJson, setCookie } from './http.js';
-import { getLearner, recordAttempts, saveProfile } from './learners.js';
+import { getLearner, recordWithProfile, saveProfile } from './learners.js';
 import { RateLimiter } from './limits.js';
 import { askModel } from './llm.js';
 import { sendMail } from './mail.js';
@@ -39,13 +40,10 @@ const schemas = {
   forgot: z.object({ email }),
   reset: z.object({ token: z.string().min(20).max(100), password }),
   remove: z.object({ password: z.string().max(200).optional(), confirm: z.literal('DELETE') }),
-  profile: z.object({ name: text(80, 1), firstLanguage: text(60).default(''), level: z.enum(LEVELS), skill: z.enum(SKILLS), goal: text(500).default('') }),
-  attempts: z.object({
-    attempts: z.array(z.object({ id: z.string().min(8).max(40), itemId: z.string().max(20), answer: z.string().max(500), at: z.number().int().min(0).max(8.64e15) })).max(200),
-    /** The browser's own total after these answers. The full state is returned only if it differs. */
-    expect: z.number().int().optional(),
-  }),
-  coach: z.object({ level: z.enum(LEVELS), skill: z.enum(SKILLS), turns: z.array(z.object({ role: z.enum(['user', 'assistant']), content: text(2000, 1) })).min(1).max(12) }),
+  profile: z.object({ name: text(80, 1), firstLanguage: text(60).default(''), level: z.enum(LEVELS), skill: z.enum(SKILLS), goal: text(500).default(''), focus: z.enum(FOCUSES).default('everyday'), dailyGoal: z.number().int().min(5).max(100).default(20), placed: z.boolean().default(false) }),
+  next: z.object({ skill: z.enum(SKILLS).optional(), placement: z.number().int().min(0).max(20).optional(), exclude: z.array(z.string().max(20)).max(60).default([]), speech: z.boolean().default(false), audio: z.boolean().default(true) }),
+  answer: z.object({ ticket: z.string().min(20).max(400), answer: z.string().max(500) }),
+  coach: z.object({ level: z.enum(LEVELS), skill: z.enum(SKILLS), focus: z.enum(FOCUSES).default('everyday'), turns: z.array(z.object({ role: z.enum(['user', 'assistant']), content: text(2000, 1) })).min(1).max(12) }),
   application: z.object({
     name: text(100, 1), email, role: text(120).default(''), country: text(80).default(''), area: text(80, 1),
     profile: z.union([z.literal(''), z.url({ protocol: /^https?$/, error: 'Enter a full link that starts with https://' }).max(500)]).default(''),
@@ -207,7 +205,8 @@ const routes: Record<string, Handler> = {
   'GET /api/learner': async (req, res) => {
     const user = await auth.requireUser(req);
     limits.user.take(user.id);
-    sendJson(res, 200, await getLearner(user.id));
+    const { profile, state } = await getLearner(user.id);
+    sendJson(res, 200, { profile, summary: profile ? summarize(state, profile, Date.now()) : null });
   },
   'PUT /api/learner': async (req, res) => {
     const user = await auth.requireUser(req);
@@ -217,21 +216,48 @@ const routes: Record<string, Handler> = {
     auth.forget({ userId: user.id });
     sendJson(res, 200, { profile });
   },
-  'POST /api/attempts': async (req, res) => {
+  // The question bank and the model stay on the server. The browser gets one question without its answer,
+  // plus a sealed ticket that says which question it was and how its options were ordered.
+  'POST /api/practice/next': async (req, res) => {
     const user = await auth.requireUser(req);
     limits.user.take(user.id);
-    const input = await body(req, schemas.attempts, 160 * 1024);
-    const state = await recordAttempts(user.id, input.attempts);
-    sendJson(res, 200, state.answered === input.expect ? { answered: state.answered } : { answered: state.answered, state });
+    const o = await body(req, schemas.next);
+    const { profile, state } = await getLearner(user.id);
+    if (!profile) throw new HttpError(409, 'no_profile', 'Set up your profile first.');
+    const skill: Skill | null = o.placement !== undefined ? placementSkill(o.placement, o.speech, o.audio) : o.skill ?? profile.skill;
+    if (!skill) return sendJson(res, 200, { item: null });
+    const item = pickItem(state, { skill, level: profile.level, now: Date.now(), exclude: new Set(o.exclude), allowSpeak: o.speech, allowAudio: o.audio, ...(o.placement !== undefined ? { target: 0.5 } : {}) });
+    if (!item) return sendJson(res, 200, { item: null });
+    const order = item.type === 'choice' ? shuffled(item.options.length) : [];
+    const ticket = seal(JSON.stringify({ u: user.id, i: item.id, o: order, t: Date.now(), n: randomUUID().replace(/-/g, '').slice(0, 20) }));
+    sendJson(res, 200, { item: publicItem(item, order), predicted: Math.round(item.predicted * 100) / 100, ticket });
+  },
+  'POST /api/practice/answer': async (req, res) => {
+    const user = await auth.requireUser(req);
+    limits.user.take(user.id);
+    const input = await body(req, schemas.answer);
+    let t: { u: string; i: string; o: number[]; t: number; n: string } | null = null;
+    try { t = openJson(input.ticket); } catch { /* tampered */ }
+    if (!t || t.u !== user.id || Date.now() - t.t > 12 * 3600e3) throw new HttpError(400, 'bad_ticket', 'This question has expired. Load a new one.');
+    const item = ITEMS.get(t.i);
+    if (!item) throw new HttpError(400, 'bad_ticket', 'This question is no longer available.');
+    // Choices arrive as the position the learner saw; map it back to the stored option.
+    const answer = item.type === 'choice' ? String(t.o[Number(input.answer)] ?? -1) : input.answer;
+    const { state, profile } = await recordWithProfile(user.id, [{ id: `t${t.n}`, itemId: item.id, answer, at: Date.now() }]);
+    sendJson(res, 200, { ...feedback(item, grade(item, answer)), summary: profile ? summarize(state, profile, Date.now()) : null });
   },
   'POST /api/coach': async (req, res) => {
     const user = await auth.requireUser(req);
-    if (!features.llm) throw new HttpError(404, 'no_model', 'No language model is connected.');
     limits.user.take(user.id);
     const input = await body(req, schemas.coach, 40 * 1024);
-    sendJson(res, 200, { text: await askModel(user.id, input.level, input.skill, input.turns) });
+    const last = input.turns.at(-1)!.content;
+    if (!features.llm) return sendJson(res, 200, { builtIn: coach(last) });
+    try { sendJson(res, 200, { text: await askModel(user.id, input.level, input.skill, input.focus, input.turns) }); }
+    catch (error) {
+      if (!(error instanceof HttpError)) console.error('[coach] model failed:', (error as Error).message);
+      sendJson(res, 200, { builtIn: coach(last), note: error instanceof HttpError ? error.message : 'The AI coach is unavailable right now.' });
+    }
   },
-
   'GET /api/me/export': async (req, res) => {
     const user = await auth.requireUser(req);
     limits.user.take(user.id);
@@ -343,7 +369,9 @@ async function githubUser(githubId: string, address: string, name: string): Prom
 const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://github.com https://avatars.githubusercontent.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
 
 export function createApp(root: string): Server {
-  const site = new StaticSite(join(root, 'docs'), { '/assets/config.js': 'window.MODERN_ENGLISH={api:true};\n' });
+  // The build writes a minified copy of the site without the offline engine to dist/public.
+  const built = join(root, 'dist/public');
+  const site = new StaticSite(existsSync(built) ? built : join(root, 'docs'), { exclude: ['/assets/engine.js'] });
   const server = createServer({ keepAliveTimeout: 65_000, requestTimeout: 30_000 }, (req, res) => {
     void handle(req, res).catch(error => fail(req, res, error));
   });
