@@ -16,7 +16,15 @@ Modern English is a working adaptive English tutor: accounts, six skills (gramma
 | Adaptive tutor, neural model, coach | ✓ (AI coach if a model is connected) | ✓ (built-in coach) |
 | Community applications, admin | ✓ | Prepared message to post on GitHub |
 
-**Deploy the server in one step (Render):** New → Blueprint → choose this repository. `render.yaml` creates the web service and database and generates `DATA_ENCRYPTION_KEY`. Then set `SITE_URL`, and optionally `LLM_BASE_URL`, `LLM_API_KEY` and `LLM_MODEL` for the AI coach (any OpenAI-compatible API, including Claude, OpenAI or a local Ollama). Any other host: `docker build -t modern-english . && docker run -p 3000:3000 --env-file .env modern-english`. See `.env.example`.
+**Deploy free (Render + Neon):**
+
+1. Create a free database at [neon.com](https://neon.com). Copy its connection string with **Connection pooling turned off**.
+2. Open [Deploy to Render](https://render.com/deploy?repo=https://github.com/BurhanAbdullah/EnglishAI-Ecosystem), paste the string as `DATABASE_URL`, enter your email as `ADMIN_BOOTSTRAP_EMAIL`, and apply.
+3. In the service's Environment page, copy `DATA_ENCRYPTION_KEY` somewhere safe.
+
+Free limits: the site sleeps after 15 minutes without visitors and takes about a minute to wake. The database holds 1 GB. To self-host on your own server instead, see `deploy/README.md`.
+
+Any other host: `docker build -t modern-english . && docker run -p 3000:3000 --env-file .env modern-english`. See `.env.example`.
 
 **Run locally**
 
