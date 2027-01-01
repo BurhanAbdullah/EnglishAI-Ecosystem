@@ -77,3 +77,4 @@
 @keyframes fall{to{transform:translateY(105vh) rotate(720deg)}}
 @keyframes pulse{50%{transform:scale(1.12)}}
 @media(prefers-reduced-motion:reduce){.stage.now .node{animation:none;outline:4px solid #f5a700}}
+[data-install][hidden]{display:none!important}
