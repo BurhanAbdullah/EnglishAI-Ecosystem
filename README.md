@@ -7,6 +7,8 @@
 
 Modern English is a working adaptive English tutor: accounts, six skills (grammar, vocabulary, reading, writing, speaking, listening), a neural-network model that picks each question at the right level, spaced review, a coach, a progress dashboard, community applications and an admin page.
 
+**The public site needs no account.** GitHub Pages serves `docs/`: tutor, level map, word trainer, pronunciation practice and a video tour. Progress is encrypted in the learner's browser and can be backed up to a file. The server described below is optional.
+
 **Two ways it runs**
 
 | | Server (full product) | Static copy (GitHub Pages) |

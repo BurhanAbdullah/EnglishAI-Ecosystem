@@ -10,7 +10,7 @@
   }
   document.addEventListener('DOMContentLoaded', async () => {
     const s = await ME.session();
-    if (s.mode === 'device' && !$('resetForm')) { $('deviceOnly').hidden = false; $('authBox').hidden = true; return; }
+    if (s.mode === 'device') { location.replace('./learner.html'); return; } // no accounts on this site
     if (s.authenticated && !$('resetForm')) { location.replace(`./${next()}`); return; }
     if (s.features?.github && $('gh')) { $('gh').hidden = false; $('ghOr').hidden = false; $('gh').href = `./auth/github?next=${next()}`; }
     const auth = new URLSearchParams(location.search).get('auth');

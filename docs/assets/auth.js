@@ -4,7 +4,7 @@
 (() => {
   const script = document.currentScript;
   const BASE = new URL('./', new URL('..', script.src)).href; // the docs/ root
-  const VERSION = '2026.12.21';
+  const VERSION = '2027.01.01';
   const esc = v => String(v ?? '').replace(/[&<>'"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[c]));
   const css = href => { if (document.querySelector(`link[data-me="${href}"]`)) return; const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = `${BASE}assets/${href}?v=${VERSION}`; l.dataset.me = href; document.head.appendChild(l); };
   ['tokens.css', 'ux.css', 'theme-lock.css', 'premium.css', 'visual-refresh.css', 'app.css'].forEach(css);
@@ -46,8 +46,30 @@
   // Server mode: questions come one at a time from the API and are graded there.
   // Device mode (static hosting): the offline engine runs in the browser and stores progress locally.
   const LOCAL = 'modern-english-learner-v1';
-  const readLocal = () => { try { return JSON.parse(localStorage.getItem(LOCAL) || 'null') || {}; } catch { return {}; } };
-  const writeLocal = v => { try { localStorage.setItem(LOCAL, JSON.stringify(v)); } catch { /* private mode or full */ } };
+  // Progress lives in memory while the page is open and is saved encrypted (see vault.js).
+  let data = {};
+  const vaultReady = window.MEVault ? Promise.resolve() : new Promise(done => { const t = document.createElement('script'); t.src = `${BASE}assets/vault.js?v=${VERSION}`; t.onload = t.onerror = done; document.head.appendChild(t); });
+  async function reload() {
+    await vaultReady;
+    try {
+      const stored = localStorage.getItem(LOCAL);
+      const text = await window.MEVault.open(stored);
+      if (stored && text === null) { localStorage.setItem(`${LOCAL}-unreadable`, stored); data = {}; return; } // keep a copy, don't overwrite silently
+      data = JSON.parse(text || 'null') || {};
+      if (stored && !stored.startsWith('enc1:')) await writeLocal(data); // encrypt progress saved by an older version
+    } catch { /* storage blocked: keep what is in memory */ }
+  }
+  const readLocal = () => data;
+  const writeLocal = async v => { data = v; try { localStorage.setItem(LOCAL, await window.MEVault.seal(JSON.stringify(v))); return true; } catch { warnNotSaved(); return false; } };
+  function warnNotSaved() {
+    if (document.getElementById('notSaved')) return;
+    const p = document.createElement('p'); p.id = 'notSaved'; p.className = 'msg err'; p.setAttribute('role', 'alert');
+    p.textContent = 'This browser is blocking storage, so your progress will be lost when you close the page. Leave private mode or allow site data.';
+    document.querySelector('main')?.prepend(p);
+  }
+  // Backup file: lets learners move progress to another device without an account.
+  const isBackup = d => d && typeof d === 'object' && d.state?.v === 1 && ['skills', 'items'].every(k => d.state[k] && typeof d.state[k] === 'object') && Array.isArray(d.state.days)
+    && ['answered', 'correct'].every(k => Number.isFinite(d.state[k])) && (d.profile === null || (typeof d.profile?.name === 'string' && /^[ABC][12]$/.test(d.profile.level)));
   const loadScript = src => new Promise((ok, fail) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => fail(new Error('Could not load the tutor. Check your connection.')); document.head.appendChild(s); });
   const DEFAULTS = { focus: 'everyday', dailyGoal: 20, placed: true };
   let backendPromise;
@@ -65,28 +87,30 @@
       };
       await loadScript(`${BASE}assets/engine.js?v=${VERSION}`);
       const E = window.MEEngine;
+      await reload();
       let { profile = null, state = null } = readLocal();
       if (profile) profile = { ...DEFAULTS, ...profile };
       state = state || E.emptyState();
-      const save = () => writeLocal({ profile, state });
+      const save = () => writeLocal({ ...readLocal(), profile, state });
       const summary = () => profile ? E.summarize(state, profile, Date.now()) : null;
       return {
         mode: 'device',
         load: async () => ({ profile, summary: summary() }),
-        saveProfile: async p => { profile = p; save(); return { profile }; },
+        saveProfile: async p => { profile = p; await save(); return { profile }; },
         next: async o => {
           const skill = o.placement !== undefined ? E.placementSkill(o.placement, o.speech, o.audio) : o.skill || profile.skill;
           if (!skill) return { item: null };
-          const it = E.pickItem(state, { skill, level: profile.level, now: Date.now(), exclude: new Set(o.exclude), allowSpeak: o.speech, allowAudio: o.audio, ...(o.placement !== undefined ? { target: 0.5 } : {}) });
+          const it = E.pickItem(state, { skill, only: o.level, level: profile.level, now: Date.now(), exclude: new Set(o.exclude), allowSpeak: o.speech, allowAudio: o.audio, ...(o.placement !== undefined ? { target: 0.5 } : {}) });
           if (!it) return { item: null };
           const order = it.type === 'choice' ? E.shuffled(it.options.length) : [];
           return { item: E.publicItem(it, order), predicted: it.predicted, local: { it, order } };
         },
         answer: async (q, answer) => {
+          await reload(); state = readLocal().state || state; // another tab may have saved progress
           const { it, order } = q.local;
           const raw = it.type === 'choice' ? String(order[Number(answer)] ?? -1) : String(answer);
           const r = E.applyAttempt(state, { id: String(Date.now()), itemId: it.id, answer: raw, at: Date.now() }, profile.level);
-          state = r.state; save();
+          state = r.state; await save();
           return { ...E.feedback(it, r.correct), summary: summary() };
         },
         coach: async body => ({ builtIn: E.coach(body.turns[body.turns.length - 1].content) }),
@@ -94,10 +118,10 @@
     })();
     return backendPromise;
   }
-  const learner = { backend, clearDevice() { localStorage.removeItem(LOCAL); localStorage.removeItem('modern-english-queue-v1'); } };
+  const learner = { backend, words: () => readLocal().words || {}, saveWords: words => writeLocal({ ...readLocal(), words }), exportDevice: password => password ? window.MEVault.lock(JSON.stringify(readLocal()), password) : Promise.resolve(JSON.stringify(readLocal())), async importDevice(text, password) { let d; try { d = JSON.parse(text); if (d?.locked) d = JSON.parse(await window.MEVault.unlock(d, password || '')); } catch { if (d?.locked) throw new Error('Wrong password for this backup.'); d = null; } if (!isBackup(d)) throw new Error('That file isn’t a Modern English backup.'); if (!(await writeLocal({ profile: d.profile, state: d.state, words: d.words && typeof d.words === 'object' ? d.words : {} }))) throw new Error('This browser is blocking storage.'); }, clearDevice() { data = {}; localStorage.removeItem(LOCAL); localStorage.removeItem(`${LOCAL}-unreadable`); localStorage.removeItem('modern-english-queue-v1'); } };
 
   // ---- Navigation ----
-  const NAV = [['Home', 'index.html'], ['Tutor', 'learner.html'], ['Dashboard', 'dashboard.html'], ['Platform', 'platform.html'], ['Capabilities', 'capabilities.html'], ['Research', 'research.html'], ['Docs', 'docs.html'], ['Community', 'join.html']];
+  const NAV = [['Home', 'index.html'], ['Play', 'map.html'], ['Tutor', 'learner.html'], ['Words', 'words.html'], ['Pronounce', 'speak.html'], ['Dashboard', 'dashboard.html'], ['Tour', 'tour.html'], ['Docs', 'docs.html'], ['Community', 'join.html']];
   function navigation(s) {
     let header = document.querySelector('.nav');
     if (!header) return;

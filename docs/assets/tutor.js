@@ -2,17 +2,18 @@
 (() => {
   const { esc } = window.ME;
   const $ = id => document.getElementById(id);
-  const SET_SIZE = 10;
+  const SET_SIZE = 10, G = window.MEGame;
   const L = { grammar: 'Grammar', vocabulary: 'Vocabulary', reading: 'Reading', writing: 'Writing', speaking: 'Speaking', listening: 'Listening' };
   const MODE = { teach: 'Rebuilding foundations: easier questions with explanations.', practice: 'Targeted practice at your level.', review: 'Reviewing to make it stick.', 'increase-difficulty': 'You’re doing well, so questions are getting harder.', assess: 'Finding your level: answer as best you can.' };
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   const canSpeak = 'speechSynthesis' in window;
-  let session, B, profile, summary, skill, set = null, q = null, answered = false, turns = [], placement = null;
+  const LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
+  let session, B, only = null, profile, summary, skill, set = null, q = null, answered = false, turns = [], placement = null;
 
-  function say(text, rate = 0.92) { if (!canSpeak) return; speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.lang = 'en-GB'; u.rate = rate; speechSynthesis.speak(u); }
+  const say = (text, rate) => window.MEVoice.say(text, rate);
   const pick = a => a[Math.floor(Math.random() * a.length)];
   const levelFor = s => summary?.skills?.[s]?.level || profile.level;
-  const fail = e => { $('card').innerHTML = `<p class="msg err">${esc(e.message)}</p><div class="btn-row"><button class="btn" type="button" onclick="location.reload()">Try again</button></div>`; };
+  const fail = e => { $('card').innerHTML = `<p class="msg err">${esc(e.message)}</p><div class="btn-row"><button class="btn" type="button" id="retry">Try again</button></div>`; $('retry').onclick = () => location.reload(); };
 
   async function start() {
     session = await ME.requireLearner();
@@ -24,6 +25,8 @@
     if (!profile.placed) return startPlacement();
     const asked = new URLSearchParams(location.search).get('skill');
     skill = L[asked] ? asked : summary?.next?.skill || profile.skill;
+    const level = new URLSearchParams(location.search).get('level');
+    only = LEVELS.includes(level) ? level : null;
     showPractice();
   }
 
@@ -61,7 +64,7 @@
     $('card').hidden = true; $('summary').hidden = false;
     $('summary').innerHTML = `<h2>Your starting levels</h2>${rows || '<p>You skipped the check. Your levels will settle as you practise.</p>'}
       <p class="lead">Recommended first: <strong>${L[summary.next.skill]}</strong>, chosen from your levels and your focus.</p>
-      <div class="btn-row"><a class="btn primary" href="?skill=${summary.next.skill}">Start ${L[summary.next.skill].toLowerCase()} →</a></div>`;
+      <div class="btn-row"><a class="btn primary" href="map.html">Open your level map →</a><a class="btn" href="?skill=${summary.next.skill}">Start ${L[summary.next.skill].toLowerCase()} →</a></div>`;
     $('qBar').style.width = '100%';
   }
 
@@ -69,31 +72,32 @@
   function showPractice() {
     $('practice').hidden = false; $('setup').hidden = true;
     $('hello').textContent = `Hi ${profile.name.split(' ')[0]}.`;
-    $('skillTabs').innerHTML = Object.keys(L).filter(s => s !== 'speaking' || Recognition).map(s => `<button class="tab" type="button" data-skill="${s}" aria-pressed="${s === skill}">${L[s]}${s === summary?.next?.skill ? ' ★' : ''}</button>`).join('');
-    $('skillTabs').onclick = e => { const b = e.target.closest('[data-skill]'); if (b) { skill = b.dataset.skill; history.replaceState(null, '', `?skill=${skill}`); showPractice(); } };
+    $('skillTabs').innerHTML = Object.keys(L).map(s => `<button class="tab" type="button" data-skill="${s}" aria-pressed="${s === skill}">${L[s]}${s === summary?.next?.skill ? ' ★' : ''}</button>`).join('');
+    $('skillTabs').onclick = e => { const b = e.target.closest('[data-skill]'); if (b) { skill = b.dataset.skill; history.replaceState(null, '', `?skill=${skill}${only ? `&level=${only}` : ''}`); showPractice(); } };
     setupCoach();
-    set = { n: 0, right: 0, seen: [], missed: [] };
+    const size = only ? summary?.levels?.[only]?.skills?.[skill]?.total || SET_SIZE : SET_SIZE;
+    set = { n: 0, right: 0, seen: [], missed: [], size, combo: 0, stars: G.stars(only && summary?.levels?.[only]?.skills?.[skill]) };
     $('summary').hidden = true; $('card').hidden = false;
     nextQuestion();
   }
 
   async function nextQuestion() {
     const inPlacement = Boolean(placement);
-    const done = inPlacement ? false : set.n >= SET_SIZE;
+    const done = inPlacement ? false : set.n >= set.size;
     if (done) return setSummary();
     $('card').innerHTML = '<p class="muted-sm">Loading…</p>';
     try {
-      q = await B.next(inPlacement ? { placement: placement.i, exclude: placement.seen, speech: Boolean(Recognition), audio: canSpeak } : { skill, exclude: set.seen, speech: Boolean(Recognition), audio: canSpeak });
+      q = await B.next(inPlacement ? { placement: placement.i, exclude: placement.seen, speech: Boolean(Recognition), audio: canSpeak } : { skill, ...(only ? { level: only } : {}), exclude: set.seen, speech: Boolean(Recognition), audio: canSpeak });
     } catch (e) { return fail(e); }
     if (!q.item) return inPlacement ? finishPlacement() : setSummary();
     const it = q.item;
     (inPlacement ? placement.seen : set.seen).push(it.id);
     answered = false;
-    const total = inPlacement ? placement.total : SET_SIZE, n = inPlacement ? placement.i : set.n;
+    const total = inPlacement ? placement.total : set.size, n = inPlacement ? placement.i : set.n;
     $('qMeta').innerHTML = `<span>${L[it.skill]} · ${it.level}</span><span>${n + 1} / ${total}</span>`;
     $('qBar').style.width = `${(n / total) * 100}%`;
     if (!inPlacement) {
-      $('levelPill').textContent = `Your ${L[skill].toLowerCase()} level: ${levelFor(skill)}`;
+      $('levelPill').textContent = only ? `Practising ${only} ${L[skill].toLowerCase()}` : `Your ${L[skill].toLowerCase()} level: ${levelFor(skill)}`;
       $('modeNote').textContent = summary?.skills?.[skill] ? '' : MODE.assess;
     }
     $('predict').textContent = typeof q.predicted === 'number' ? `Neural model: ${Math.round(q.predicted * 100)}% chance you get this right` : '';
@@ -113,7 +117,7 @@
   }
 
   function listen() {
-    const r = new Recognition(); r.lang = 'en-US'; r.interimResults = false; r.maxAlternatives = 1;
+    const r = new Recognition(); r.lang = window.MEVoice.accent(); r.interimResults = false; r.maxAlternatives = 1;
     $('mic').disabled = true; $('mic').textContent = '🎤 Listening…';
     r.onresult = e => { const heard = e.results[0][0].transcript; $('heard').textContent = `I heard: “${heard}”`; submit(heard); };
     r.onerror = e => { $('heard').textContent = e.error === 'not-allowed' ? 'Microphone access is blocked. Allow it in your browser settings, or skip this one.' : 'I didn’t catch that. Try again.'; };
@@ -132,13 +136,17 @@
     if (it.type === 'choice') $('card').querySelectorAll('.option').forEach(b => { if (b.querySelector('span').textContent === r.answer) b.classList.add('right'); else if (b === button) b.classList.add('wrong'); });
     if (placement) { placement.i++; if (r.correct) placement.right++; }
     else { set.n++; if (r.correct) set.right++; else set.missed.push({ prompt: it.prompt, answer: r.answer }); }
-    let html = `<div class="feedback-box ${r.correct ? 'good' : 'bad'}"><b>${r.correct ? pick(['Correct!', 'Well done!', 'Yes, that’s right.', 'Nice work.']) : it.type === 'speak' ? 'Not quite. Listen and try the next one.' : 'Not quite.'}</b>`;
+    if (!placement) set.combo = r.correct ? set.combo + 1 : 0;
+    if (r.correct) G.right(placement ? 1 : set.combo); else G.wrong();
+    const combo = placement ? 0 : set.combo;
+    if (combo && combo % 5 === 0) G.confetti();
+    let html = `${r.correct ? `<div class="combo">+10 points${combo >= 3 ? ` · 🔥 ${combo} in a row!` : ''}</div>` : ''}<div class="feedback-box ${r.correct ? 'good' : 'bad'}"><b>${r.correct ? pick(['Correct!', 'Well done!', 'Yes, that’s right.', 'Nice work.']) : it.type === 'speak' ? 'Not quite. Listen and try the next one.' : 'Not quite.'}</b>`;
     if (!r.correct && it.type !== 'choice') html += `<div>Answer: <strong>${esc(r.answer)}</strong></div>`;
     if (r.audio && it.type === 'choice') html += `<div>You heard: “${esc(r.audio)}”</div>`;
     html += `<div>${esc(r.explain)}</div>`;
     if (r.topic) html += `<button class="linkish" type="button" id="moreBtn">Explain ${esc(r.topic.title.toLowerCase())}</button><div id="more" class="more" hidden>${topicHtml(r.topic)}</div>`;
     if (!r.correct && session.features?.llm) html += ` <button class="linkish" type="button" id="askWhy">Ask the coach why</button>`;
-    const last = placement ? placement.i >= placement.total : set.n >= SET_SIZE;
+    const last = placement ? placement.i >= placement.total : set.n >= set.size;
     html += `</div><div class="btn-row"><button class="btn primary" type="button" id="nextBtn">${last ? 'See results →' : 'Next question →'}</button></div>`;
     $('fb').innerHTML = html;
     if (r.topic) $('moreBtn').onclick = () => { $('more').hidden = !$('more').hidden; };
@@ -153,10 +161,17 @@
     $('card').hidden = true; $('summary').hidden = false;
     const pct = set.n ? Math.round((set.right / set.n) * 100) : 0;
     const next = summary?.next?.skill;
-    $('summary').innerHTML = `<div class="summary-score">${set.right}/${set.n}</div><h2>${pct >= 80 ? 'Excellent work.' : pct >= 50 ? 'Good progress.' : 'Good effort. This is how learning works.'}</h2>
+    let reward = '', onward = '';
+    if (only && summary?.levels) {
+      const all = G.stages(summary, profile.level), here = all.find(x => x.level === only && x.skill === skill), after = here && all[here.number];
+      reward = `<div class="big-stars" aria-label="${here.stars} of 3 stars">${'★'.repeat(here.stars)}<i>${'★'.repeat(3 - here.stars)}</i></div>`;
+      if (here.stars > set.stars || pct === 100) G.win();
+      onward = (here.stars && after?.open ? `<a class="btn primary" href="?skill=${after.skill}&level=${after.level}">Next stage →</a>` : '') + '<a class="btn" href="map.html">Map</a>';
+    } else if (pct >= 80) G.win();
+    $('summary').innerHTML = `${reward}<div class="summary-score">${set.right}/${set.n}</div><h2>${pct >= 80 ? 'Excellent work.' : pct >= 50 ? 'Good progress.' : 'Good effort. This is how learning works.'}</h2>
       <p class="lead">Your ${L[skill].toLowerCase()} level is now <strong>${levelFor(skill)}</strong>. ${set.missed.length ? 'Questions you missed come back in about 10 minutes so you can fix them.' : 'Everything here will come back for review in a few days.'}</p>
       ${set.missed.length ? `<h3 style="font-size:18px">To review</h3><ul>${set.missed.map(m => `<li><strong>${esc(m.prompt)}</strong> — ${esc(m.answer)}</li>`).join('')}</ul>` : ''}
-      <div class="btn-row"><button class="btn primary" type="button" id="again">Another ${L[skill].toLowerCase()} set →</button>${next && next !== skill ? `<a class="btn" href="?skill=${next}">Next up: ${L[next].toLowerCase()} ★</a>` : ''}<a class="btn" href="dashboard.html">Dashboard</a></div>`;
+      <div class="btn-row">${onward}<button class="btn${onward.includes('primary') ? '' : ' primary'}" type="button" id="again">Another ${L[skill].toLowerCase()} set →</button>${next && next !== skill ? `<a class="btn" href="?skill=${next}">Next up: ${L[next].toLowerCase()} ★</a>` : ''}${only ? `<a class="btn" href="?skill=${skill}">Back to adaptive practice</a>` : ''}<a class="btn" href="dashboard.html">Dashboard</a></div>`;
     $('again').onclick = showPractice;
     $('qBar').style.width = '100%';
   }
@@ -181,6 +196,8 @@
   }
   function setupCoach() {
     renderSide();
+    const sound = $('soundBtn'), label = () => { sound.textContent = G.soundOn() ? '🔊 Sound on' : '🔇 Sound off'; };
+    label(); sound.onclick = () => { G.setSound(!G.soundOn()); label(); };
     if ($('chat').dataset.ready) return;
     $('chat').dataset.ready = '1';
     $('coachMode').textContent = session.features?.llm ? 'AI coach · answers anything about English' : 'Built-in coach · grammar topics, word meanings and sentence checks';
