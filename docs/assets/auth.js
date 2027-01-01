@@ -4,7 +4,7 @@
 (() => {
   const script = document.currentScript;
   const BASE = new URL('./', new URL('..', script.src)).href; // the docs/ root
-  const VERSION = '2027.01.01';
+  const VERSION = '2027.01.01.2';
   const esc = v => String(v ?? '').replace(/[&<>'"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[c]));
   const css = href => { if (document.querySelector(`link[data-me="${href}"]`)) return; const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = `${BASE}assets/${href}?v=${VERSION}`; l.dataset.me = href; document.head.appendChild(l); };
   ['tokens.css', 'ux.css', 'theme-lock.css', 'premium.css', 'visual-refresh.css', 'app.css'].forEach(css);
@@ -121,7 +121,7 @@
   const learner = { backend, words: () => readLocal().words || {}, saveWords: words => writeLocal({ ...readLocal(), words }), exportDevice: password => password ? window.MEVault.lock(JSON.stringify(readLocal()), password) : Promise.resolve(JSON.stringify(readLocal())), async importDevice(text, password) { let d; try { d = JSON.parse(text); if (d?.locked) d = JSON.parse(await window.MEVault.unlock(d, password || '')); } catch { if (d?.locked) throw new Error('Wrong password for this backup.'); d = null; } if (!isBackup(d)) throw new Error('That file isn’t a Modern English backup.'); if (!(await writeLocal({ profile: d.profile, state: d.state, words: d.words && typeof d.words === 'object' ? d.words : {} }))) throw new Error('This browser is blocking storage.'); }, clearDevice() { data = {}; localStorage.removeItem(LOCAL); localStorage.removeItem(`${LOCAL}-unreadable`); localStorage.removeItem('modern-english-queue-v1'); } };
 
   // ---- Navigation ----
-  const NAV = [['Home', 'index.html'], ['Play', 'map.html'], ['Tutor', 'learner.html'], ['Words', 'words.html'], ['Pronounce', 'speak.html'], ['Dashboard', 'dashboard.html'], ['Tour', 'tour.html'], ['Docs', 'docs.html'], ['Community', 'join.html']];
+  const NAV = [['Home', 'index.html'], ['Play', 'map.html'], ['Tutor', 'learner.html'], ['Words', 'words.html'], ['Pronounce', 'speak.html'], ['Dashboard', 'dashboard.html'], ['Tour', 'tour.html'], ['Install', 'install.html'], ['Docs', 'docs.html'], ['Community', 'join.html']];
   function navigation(s) {
     let header = document.querySelector('.nav');
     if (!header) return;
@@ -159,6 +159,18 @@
     document.querySelectorAll('[data-start]').forEach(a => { a.href = BASE + (s.mode === 'server' && !s.authenticated ? 'signup.html' : 'learner.html'); });
     document.body.dataset.mode = s.mode;
   }
+
+  // "Install app": Edge and Chrome offer the install; we keep the offer for our own buttons.
+  let offer = null;
+  const installed = () => window.matchMedia?.('(display-mode: standalone)').matches;
+  const showInstall = () => document.querySelectorAll('[data-install]').forEach(b => { b.hidden = !offer || installed(); });
+  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); offer = e; showInstall(); });
+  window.addEventListener('appinstalled', () => { offer = null; showInstall(); });
+  document.addEventListener('click', async e => {
+    if (!e.target.closest?.('[data-install]') || !offer) return;
+    const now = offer; offer = null; now.prompt(); await now.userChoice; showInstall();
+  });
+  document.addEventListener('DOMContentLoaded', showInstall);
 
   window.ME = { BASE, api, ApiError, session, requireLearner, learner, esc };
   window.ModernEnglishAuth = { getSession: () => session() }; // used by older pages

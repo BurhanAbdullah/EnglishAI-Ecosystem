@@ -18,6 +18,10 @@ Free English practice from A1 to C2. No account, no payment, no ads.
 
 The tutor has 252 questions, seven for each skill at each level.
 
+## Install on Windows
+
+Open the [install page](https://burhanabdullah.github.io/EnglishAI-Ecosystem/install.html) in Edge or Chrome and choose **Install app**. Icons come from `docs/assets/logo.svg`. Rebuild them with `node scripts/make-icons.mjs`.
+
 ## How it adapts
 
 A small neural network (16 inputs, two hidden layers) estimates your chance of answering each question. A second layer adjusts that estimate from your own answers, on your device. Missed questions return for review.
