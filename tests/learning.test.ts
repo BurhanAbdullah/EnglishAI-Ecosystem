@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyAttempt, BANK, checkGrammar, coach, correctAnswer, dueCount, emptyState, grade, ITEMS, LEVELS, levelIndex, pickItem, SKILLS, speechMatch, streak, TOPICS, type Level, type LearnerState } from '../learning/index.js';
+import { applyAttempt, BANK, checkGrammar, coach, correctAnswer, dueCount, emptyState, grade, ITEMS, LEVELS, levelIndex, levelProgress, pickItem, predict, SKILLS, speechMatch, streak, TOPICS, type Level, type LearnerState } from '../learning/index.js';
 
 const T0 = Date.UTC(2026, 11, 1, 10);
 let n = 0;
@@ -164,5 +164,35 @@ describe('personalisation and placement', () => {
     for (let i = 0; i < 3; i++) s = applyAttempt(s, attempt('g-b1-1', '0', T0 + i * 1000))!.state;
     const sum = summarize(s, { name: 'A', firstLanguage: '', level: 'B1', skill: 'grammar', goal: '', focus: 'work', dailyGoal: 20, placed: true }, T0 + 5000);
     expect(sum.today).toBe(3); expect(sum.skills.grammar?.level).toBeDefined();
+  });
+});
+
+describe('contractions and levels', () => {
+  it('accepts short and long forms as the same answer', () => {
+    const item = { id: 'x', skill: 'writing' as const, level: 'A1' as const, prompt: '', explain: '', type: 'text' as const, accept: ['They are happy'] };
+    expect(grade(item, "They're happy")).toBe(true);
+    expect(grade({ ...item, accept: ["She can't have left"] }, 'She cannot have left')).toBe(true);
+    expect(grade(item, 'They were happy')).toBe(false);
+  });
+  it('stays on one level when asked and counts progress to 100%', () => {
+    let s = emptyState();
+    for (const item of BANK.filter(i => i.level === 'C2' && i.skill === 'grammar')) {
+      expect(pickItem(s, { skill: 'grammar', level: 'A1', only: 'C2', now: T0 })!.level).toBe('C2');
+      s = applyAttempt(s, attempt(item.id, item.type === 'choice' ? '0' : correctAnswer(item)))!.state;
+    }
+    expect(levelProgress(s).C2.skills.grammar).toEqual({ done: 7, total: 7 });
+    expect(levelProgress(s).A1.done).toBe(0);
+  });
+});
+
+describe('personal model', () => {
+  it('learns from a learner’s own answers and predicts closer to how they really do', () => {
+    const items = BANK.filter(i => i.skill === 'grammar' && i.level === 'C2');
+    let s = emptyState();
+    const before = predict(s, items[0]!, 'A1', T0);
+    for (const item of items) s = applyAttempt(s, attempt(item.id, item.type === 'choice' ? '0' : correctAnswer(item)), 'A1')!.state;
+    expect(s.personal!.all).toBeGreaterThan(0);
+    expect(s.personal!.grammar).toBeGreaterThan(0);
+    expect(predict(s, items[0]!, 'A1', T0)).toBeGreaterThan(before);
   });
 });

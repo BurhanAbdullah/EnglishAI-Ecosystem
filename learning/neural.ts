@@ -35,5 +35,20 @@ export function forward(net: Net, x: number[]): { h1: number[]; h2: number[]; p:
   return { h1, h2, p: 1 / (1 + Math.exp(-z)) };
 }
 
-export const predict = (state: LearnerState, item: Item, startLevel: Level, now: number): number =>
+/*
+ * Personal layer: the shared network gives an estimate for a typical learner, and two offsets on its
+ * log-odds (one overall, one per skill) are learned from this learner's own answers, on their device.
+ */
+const base = (state: LearnerState, item: Item, startLevel: Level, now: number): number =>
   forward(WEIGHTS, features(state, item, startLevel, now)).p;
+const adjust = (p: number, offset: number): number => 1 / (1 + Math.exp(-(Math.log(p / (1 - p)) + offset)));
+
+export const predict = (state: LearnerState, item: Item, startLevel: Level, now: number): number =>
+  adjust(base(state, item, startLevel, now), (state.personal?.all ?? 0) + (state.personal?.[item.skill] ?? 0));
+
+/** One step of online logistic regression, with a little decay so old habits fade. */
+export function personalise(state: LearnerState, item: Item, startLevel: Level, now: number, correct: boolean): NonNullable<LearnerState['personal']> {
+  const error = (correct ? 1 : 0) - predict(state, item, startLevel, now);
+  const step = (value = 0, rate: number) => Math.round(Math.max(-2.5, Math.min(2.5, value * 0.99 + rate * error)) * 1000) / 1000;
+  return { ...state.personal, all: step(state.personal?.all, 0.12), [item.skill]: step(state.personal?.[item.skill], 0.2) };
+}

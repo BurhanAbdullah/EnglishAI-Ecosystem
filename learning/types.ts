@@ -42,6 +42,8 @@ export interface LearnerState {
   correct: number;
   /** Answers given today: [UTC date, count]. */
   daily?: [string, number];
+  /** What the personal layer has learned about this learner (log-odds offsets). */
+  personal?: Partial<Record<Skill | 'all', number>>;
 }
 
 export interface AttemptInput {
@@ -79,8 +81,11 @@ export interface Feedback {
   topic?: { title: string; rule: string; form: string; examples: string[]; watchOut: string };
 }
 
+export interface Tally { done: number; total: number }
+
 export interface Summary {
   answered: number; correct: number; streak: number; due: number; today: number; dailyGoal: number; placed: boolean;
   skills: Partial<Record<Skill, { level: Level; mastery: number; attempts: number }>>;
   next: { skill: Skill; action: string };
+  levels: Record<Level, Tally & { skills: Partial<Record<Skill, Tally>> }>;
 }

@@ -24,6 +24,12 @@
       };
     } else {
       $('deviceBox').hidden = false;
+      $('backup').onclick = async () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([await ME.learner.exportDevice($('backupPw').value)], { type: 'application/json' })); a.download = `modern-english-progress-${new Date().toISOString().slice(0, 10)}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
+      $('restore').onchange = async e => {
+        const file = e.target.files[0]; if (!file || !confirm('Replace the progress on this device with this backup?')) return;
+        try { const text = await file.text(); let locked = false; try { locked = Boolean(JSON.parse(text).locked); } catch { /* refused below */ } await ME.learner.importDevice(text, locked ? prompt('This backup has a password. Enter it:') : ''); location.href = './dashboard.html'; }
+        catch (err) { $('backupMsg').textContent = err.message; $('backupMsg').hidden = false; }
+      };
       $('wipe').onclick = () => { if (confirm('Erase all your progress on this device? This cannot be undone.')) { ME.learner.clearDevice(); location.href = './learner.html'; } };
     }
   });

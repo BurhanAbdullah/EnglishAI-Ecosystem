@@ -2,7 +2,7 @@ import { updateSkillState } from '../tutor/mastery.js';
 import { chooseTutorDecision } from '../tutor/adaptation-policy.js';
 import type { TutorDecision } from '../tutor/types.js';
 import { BANK, ITEMS } from './bank.js';
-import { predict } from './neural.js';
+import { personalise, predict } from './neural.js';
 import { TOPICS } from './topics.js';
 import { LEVELS, SKILLS, type AttemptInput, type Feedback, type Focus, type Item, type LearnerSkill, type LearnerState, type Level, type Profile, type PublicItem, type ReviewRecord, type Skill, type Summary } from './types.js';
 
@@ -18,6 +18,11 @@ export const levelName = (ability: number): Level => LEVELS[Math.max(0, Math.min
 /** Compare answers by words, ignoring case, punctuation and apostrophe style. */
 export const normalize = (value: string): string =>
   value.toLowerCase().replace(/[’‘`´]/g, "'").replace(/[^\p{L}\p{N}' ]+/gu, ' ').replace(/\s+/g, ' ').trim();
+
+/** Write short forms out in full so "they're" and "they are" compare as equal. ("'s" and "'d" are ambiguous and left alone.) */
+export const expand = (value: string): string =>
+  normalize(value).replace(/\bcan't\b|\bcan not\b/g, 'cannot').replace(/\bwon't\b/g, 'will not').replace(/n't\b/g, ' not')
+    .replace(/'re\b/g, ' are').replace(/'ve\b/g, ' have').replace(/'ll\b/g, ' will').replace(/\bi'm\b/g, 'i am');
 
 /** Share of the target's words that the learner said, in order (0–1). */
 export function speechMatch(target: string, heard: string): number {
@@ -35,7 +40,7 @@ export function speechMatch(target: string, heard: string): number {
 export function grade(item: Item, answer: string): boolean {
   switch (item.type) {
     case 'choice': return answer === '0';
-    case 'text': { const given = normalize(answer); return item.accept.some(ok => normalize(ok) === given); }
+    case 'text': { const given = expand(answer); return item.accept.some(ok => expand(ok) === given); }
     case 'speak': return speechMatch(item.say, answer) >= 0.8;
   }
 }
@@ -72,9 +77,11 @@ export function applyAttempt(state: LearnerState, attempt: AttemptInput, startLe
   const day = new Date(attempt.at).toISOString().slice(0, 10);
   const days = state.days.includes(day) ? state.days : [...state.days, day].sort().slice(-MAX_DAYS);
   const daily: [string, number] = state.daily?.[0] === day ? [day, state.daily[1] + 1] : [day, 1];
+  const personal = personalise(state, item, startLevel, attempt.at, correct);
   return {
     correct,
     state: {
+      personal,
       v: 1, skills: { ...state.skills, [item.skill]: skill }, items: { ...state.items, [item.id]: record },
       days, daily, answered: state.answered + 1, correct: state.correct + (correct ? 1 : 0),
     },
@@ -83,7 +90,7 @@ export function applyAttempt(state: LearnerState, attempt: AttemptInput, startLe
 
 const round = (n: number) => Math.round(n * 1000) / 1000;
 
-export interface PickOptions { skill: Skill; level: Level; now: number; /** Overrides the success chance aimed for (0.5 in the placement test). */ target?: number; exclude?: ReadonlySet<string>; allowSpeak?: boolean; allowAudio?: boolean; random?: () => number }
+export interface PickOptions { skill: Skill; level: Level; now: number; /** Overrides the success chance aimed for (0.5 in the placement test). */ target?: number; exclude?: ReadonlySet<string>; allowSpeak?: boolean; allowAudio?: boolean; random?: () => number; /** Practise one level only, unanswered questions first. */ only?: Level }
 
 /** Success chance the tutor aims for, by teaching move: easier to rebuild, harder to stretch. */
 export const TARGET: Record<string, number> = { teach: 0.85, practice: 0.72, review: 0.75, 'increase-difficulty': 0.55, assess: 0.5, diagnose: 0.5 };
@@ -98,13 +105,14 @@ export function pickItem(state: LearnerState, o: PickOptions): (Item & { predict
   const target = o.target ?? TARGET[decide(state, o.skill).action] ?? 0.7;
   let best: Item | null = null, bestP = 0, bestScore = Infinity;
   for (const item of BANK) {
-    if (item.skill !== o.skill || o.exclude?.has(item.id)) continue;
+    if (item.skill !== o.skill || o.exclude?.has(item.id) || (o.only && item.level !== o.only)) continue;
     if (item.type === 'speak' && !o.allowSpeak) continue;
     if (item.audio && o.allowAudio === false) continue;
     const p = predict(state, item, o.level, o.now);
     const record = state.items[item.id];
     let score = Math.abs(p - target) * 4 + random() * 0.35;
     if (record) score += minute >= record[1] ? (record[0] === 0 ? -1.5 : -0.5) : 3 + record[0];
+    if (o.only && record && record[3] > 0) score += 10;
     if (score < bestScore) { bestScore = score; best = item; bestP = p; }
   }
   return best ? { ...best, predicted: Math.round(bestP * 100) / 100 } : null;
@@ -179,8 +187,19 @@ export function summarize(state: LearnerState, profile: Profile, now: number): S
   return {
     answered: state.answered, correct: state.correct, streak: streak(state, now), due: dueCount(state, now),
     today: state.daily?.[0] === today ? state.daily[1] : 0, dailyGoal: profile.dailyGoal, placed: profile.placed,
-    skills, next: { skill: next, action: decide(state, next).action },
+    skills, levels: levelProgress(state), next: { skill: next, action: decide(state, next).action },
   };
+}
+
+/** For each level, how many of its questions have been answered correctly at least once. */
+export function levelProgress(state: LearnerState): Summary['levels'] {
+  const out = Object.fromEntries(LEVELS.map(l => [l, { done: 0, total: 0, skills: {} }])) as Summary['levels'];
+  for (const item of BANK) {
+    const level = out[item.level], skill = (level.skills[item.skill] ??= { done: 0, total: 0 });
+    const done = (state.items[item.id]?.[3] ?? 0) > 0 ? 1 : 0;
+    level.total++; level.done += done; skill.total++; skill.done += done;
+  }
+  return out;
 }
 
 /** Strip answers before an item leaves the server. `order` is the display order of choice options. */
