@@ -15,7 +15,7 @@ export const config = {
   port: num('PORT', 3000),
   databaseUrl: str('DATABASE_URL'),
   /** Public address, e.g. https://english.example.org. Used in emails and the GitHub callback. */
-  siteUrl: str('SITE_URL').replace(/\/+$/, ''),
+  siteUrl: (str('SITE_URL') || str('RENDER_EXTERNAL_URL')).replace(/\/+$/, ''),
   /** Number of reverse proxies in front of the app. 0 ignores X-Forwarded-* headers. */
   trustProxy: num('TRUST_PROXY', 0),
   workers,
