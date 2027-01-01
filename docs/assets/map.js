@@ -14,6 +14,16 @@
     $('loading').hidden = true; $('map').hidden = false;
     $('mPoints').textContent = G.points(s); $('mStars').textContent = `${all.reduce((n, x) => n + x.stars, 0)}/${all.length * 3}`;
     $('mStreak').textContent = s.streak; $('mToday').textContent = `${s.today}/${s.dailyGoal}`;
+    // Daily goal: celebrate once per day when it is reached.
+    const met = s.today >= s.dailyGoal;
+    $('goal').innerHTML = `<b>${met ? '🎁 Daily goal reached!' : `🎯 Daily goal: ${s.dailyGoal - s.today} more to go`}</b><div class="meter"><span style="width:${Math.min(100, Math.round(s.today / s.dailyGoal * 100))}%"></span></div>`;
+    const day = new Date().toDateString();
+    try { if (met && localStorage.getItem('modern-english-goal-day') !== day) { localStorage.setItem('modern-english-goal-day', day); G.win(); } } catch { /* storage blocked */ }
+    const won = all.reduce((n, x) => n + x.stars, 0);
+    const badges = [['🌱', 'First answer', s.answered, 1], ['💯', '100 correct', s.correct, 100], ['🏆', '500 correct', s.correct, 500],
+      ['🔥', '3 day streak', s.streak, 3], ['⚡', '30 day streak', s.streak, 30], ['⭐', '25 stars', won, 25], ['🌟', '108 stars', won, all.length * 3],
+      ...G.LEVELS.map(l => ['🎓', `${l} complete`, s.levels[l].done, s.levels[l].total])];
+    $('badges').innerHTML = badges.map(([icon, name, have, need]) => `<li class="badge${have >= need ? ' won' : ''}"><span aria-hidden="true">${icon}</span><b>${name}</b><small>${have >= need ? 'Earned' : `${Math.min(have, need)} of ${need}`}</small></li>`).join('');
     const href = x => `./learner.html?skill=${x.skill}&level=${x.level}`;
     if (now) { $('play').href = href(now); $('play').textContent = `▶ Play stage ${now.number}`; }
     else { $('play').href = './learner.html'; $('play').textContent = 'All stars won · keep practising'; }

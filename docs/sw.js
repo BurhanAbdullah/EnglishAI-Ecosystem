@@ -1,5 +1,5 @@
 /* Offline support: pages load from cache when the network is down; the API is never cached. */
-const CACHE = 'modern-english-v4';
+const CACHE = 'modern-english-v5';
 const CORE = ['index', 'learner', 'map', 'words', 'speak', 'dashboard', 'profile', 'privacy', 'install'].map(p => `./${p}.html`)
   .concat(['auth', 'account', 'vault', 'engine', 'game', 'voice', 'tutor', 'map', 'words', 'speak', 'dashboard', 'profile'].map(f => `./assets/${f}.js`),
     ['site', 'tokens', 'ux', 'theme-lock', 'premium', 'visual-refresh', 'app', 'brand', 'forms'].map(f => `./assets/${f}.css`), './assets/icons/icon-192.png', './assets/icons/icon-32.png', './favicon.ico', './manifest.webmanifest');
