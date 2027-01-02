@@ -13,6 +13,7 @@ Free English practice from A1 to C2. No account, no payment, no ads.
 | Tutor | Grammar, vocabulary, reading, writing, speaking and listening |
 | Words | A small graded word list and a lookup for other English words |
 | Pronounce | Ear training, speaking practice, sound tips and a choice of accents |
+| Beat the AI | You and the model both forecast each answer, and the closer forecast wins |
 | Dashboard | Progress for each skill and each level |
 | Profile | Daily goal, level, backup and restore |
 
@@ -27,6 +28,10 @@ Open the [install page](https://burhanabdullah.github.io/EnglishAI-Ecosystem/ins
 A small neural network (16 inputs, two hidden layers) estimates your chance of answering each question. A second layer adjusts that estimate from your own answers, on your device. Missed questions return for review.
 
 The network was trained on simulated learners. Nobody has yet measured how much people learn with this site, and we do not claim it is the first or the best of its kind.
+
+## Beat the AI
+
+Before each answer you say how sure you are. The model forecasts the same answer, and a Brier score decides who was closer. A confidence mirror shows how often you are right when you feel sure, and you can download your rounds as a CSV file. The game builds on research into confidence-based marking and open learner models. Nobody has yet tested whether it improves learning.
 
 ## Your data
 

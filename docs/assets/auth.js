@@ -4,7 +4,7 @@
 (() => {
   const script = document.currentScript;
   const BASE = new URL('./', new URL('..', script.src)).href; // the docs/ root
-  const VERSION = '2027.01.02';
+  const VERSION = '2027.01.03';
   const esc = v => String(v ?? '').replace(/[&<>'"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[c]));
   const css = href => { if (document.querySelector(`link[data-me="${href}"]`)) return; const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = `${BASE}assets/${href}?v=${VERSION}`; l.dataset.me = href; document.head.appendChild(l); };
   ['tokens.css', 'ux.css', 'theme-lock.css', 'premium.css', 'visual-refresh.css', 'app.css'].forEach(css);
@@ -118,10 +118,10 @@
     })();
     return backendPromise;
   }
-  const learner = { backend, words: () => readLocal().words || {}, saveWords: words => writeLocal({ ...readLocal(), words }), exportDevice: password => password ? window.MEVault.lock(JSON.stringify(readLocal()), password) : Promise.resolve(JSON.stringify(readLocal())), async importDevice(text, password) { let d; try { d = JSON.parse(text); if (d?.locked) d = JSON.parse(await window.MEVault.unlock(d, password || '')); } catch { if (d?.locked) throw new Error('Wrong password for this backup.'); d = null; } if (!isBackup(d)) throw new Error('That file isn’t a Modern English backup.'); if (!(await writeLocal({ profile: d.profile, state: d.state, words: d.words && typeof d.words === 'object' ? d.words : {} }))) throw new Error('This browser is blocking storage.'); }, clearDevice() { data = {}; localStorage.removeItem(LOCAL); localStorage.removeItem(`${LOCAL}-unreadable`); localStorage.removeItem('modern-english-queue-v1'); } };
+  const learner = { backend, words: () => readLocal().words || {}, saveWords: words => writeLocal({ ...readLocal(), words }), duels: () => readLocal().duels || [], saveDuel: async row => { await reload(); return writeLocal({ ...readLocal(), duels: [...(readLocal().duels || []), row].slice(-500) }); }, exportDevice: password => password ? window.MEVault.lock(JSON.stringify(readLocal()), password) : Promise.resolve(JSON.stringify(readLocal())), async importDevice(text, password) { let d; try { d = JSON.parse(text); if (d?.locked) d = JSON.parse(await window.MEVault.unlock(d, password || '')); } catch { if (d?.locked) throw new Error('Wrong password for this backup.'); d = null; } if (!isBackup(d)) throw new Error('That file isn’t a Modern English backup.'); if (!(await writeLocal({ profile: d.profile, state: d.state, words: d.words && typeof d.words === 'object' ? d.words : {}, duels: Array.isArray(d.duels) ? d.duels.filter(r => Array.isArray(r) && r.length === 4 && r.every(Number.isFinite)).slice(-500) : [] }))) throw new Error('This browser is blocking storage.'); }, clearDevice() { data = {}; localStorage.removeItem(LOCAL); localStorage.removeItem(`${LOCAL}-unreadable`); localStorage.removeItem('modern-english-queue-v1'); } };
 
   // ---- Navigation ----
-  const NAV = [['Home', 'index.html'], ['Play', 'map.html'], ['Tutor', 'learner.html'], ['Words', 'words.html'], ['Pronounce', 'speak.html'], ['Dashboard', 'dashboard.html'], ['Tour', 'tour.html'], ['Install', 'install.html'], ['Docs', 'docs.html'], ['Community', 'join.html']];
+  const NAV = [['Home', 'index.html'], ['Play', 'map.html'], ['Tutor', 'learner.html'], ['Words', 'words.html'], ['Pronounce', 'speak.html'], ['Beat the AI', 'beat.html'], ['Dashboard', 'dashboard.html'], ['Tour', 'tour.html'], ['Install', 'install.html'], ['Docs', 'docs.html'], ['Community', 'join.html']];
   function navigation(s) {
     let header = document.querySelector('.nav');
     if (!header) return;

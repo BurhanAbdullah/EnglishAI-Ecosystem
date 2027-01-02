@@ -81,3 +81,7 @@
 .badges{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px}
 .badge{display:flex;flex-direction:column;align-items:center;text-align:center;border:1px solid #d7d9e3;border-radius:14px;padding:12px;opacity:.55}
 .badge span{font-size:30px;filter:grayscale(1)}.badge.won{opacity:1;border-color:#f5a700}.badge.won span{filter:none}
+/* On mid-size screens the full menu needs the room taken by the "Start practising" button. */
+@media(min-width:901px) and (max-width:1180px){body[data-mode=device] .nav .nav-actions{display:none!important}}
+@media(min-width:901px) and (max-width:960px){.nav .desktop-nav>a{padding-inline:6px!important}}
+@media(min-width:1251px) and (max-width:1320px){.nav{gap:18px!important}.nav .desktop-nav{gap:5px!important}.nav .desktop-nav>a{padding-inline:9px!important}}

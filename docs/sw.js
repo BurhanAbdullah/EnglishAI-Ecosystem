@@ -1,7 +1,7 @@
 /* Offline support: pages load from cache when the network is down; the API is never cached. */
-const CACHE = 'modern-english-v5';
-const CORE = ['index', 'learner', 'map', 'words', 'speak', 'dashboard', 'profile', 'privacy', 'install'].map(p => `./${p}.html`)
-  .concat(['auth', 'account', 'vault', 'engine', 'game', 'voice', 'tutor', 'map', 'words', 'speak', 'dashboard', 'profile'].map(f => `./assets/${f}.js`),
+const CACHE = 'modern-english-v6';
+const CORE = ['index', 'learner', 'map', 'words', 'speak', 'beat', 'dashboard', 'profile', 'privacy', 'install'].map(p => `./${p}.html`)
+  .concat(['auth', 'account', 'vault', 'engine', 'game', 'voice', 'tutor', 'map', 'words', 'speak', 'beat', 'dashboard', 'profile'].map(f => `./assets/${f}.js`),
     ['site', 'tokens', 'ux', 'theme-lock', 'premium', 'visual-refresh', 'app', 'brand', 'forms'].map(f => `./assets/${f}.css`), './assets/icons/icon-192.png', './assets/icons/icon-32.png', './favicon.ico', './manifest.webmanifest');
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => Promise.allSettled(CORE.map(u => c.add(u))))); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
